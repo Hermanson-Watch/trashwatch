@@ -22,3 +22,15 @@ Der Browser sendet nach einem Klick Koordinaten und das Zugriffstoken der Gastsi
 | 5. Datenübermittlung begrenzen | Zum Anbieter gehen nur die erforderlichen Felder der angeforderten Adresssuche. Gastsitzung, Fotos und Meldungstexte bleiben im Projekt. Anwendungslogs enthalten keine präzisen Koordinaten, Tokens oder Anbieter-URLs mit Zugangsdaten. |
 
 Die Prüfung des Codes kann lesend erfolgen. Für die Laufzeitabnahme den Anbieter in einer isolierten Umgebung durch eine lokale Antwort ersetzen und Aufrufzahlen beobachten. Testfälle sind eine gültige Gastsitzung, fehlende und abgelaufene Sitzung, mitgesendete fremde Nutzer-ID, ungültige Koordinaten, erschöpftes Gast- und Gesamtkontingent, parallele Anfragen am Limit sowie Ausfall des Limiters. Der Anbieter wird in den abgewiesenen Fällen überhaupt nicht aufgerufen. Die lokale Abnahme benötigt keinen externen Dienst und verbraucht kein produktives Kontingent.
+
+## Gemeldete Dashboard- und Quellcodeprüfung
+
+Nach dem manuellen Abgleich am 30. November 2026 verwendet die produktive Funktion Supabase JS `2.49.4`. Die Legacy-JWT-Prüfung am Gateway ist ausgeschaltet. Die Funktion verifiziert die Gastsitzung serverseitig mit `admin.auth.getUser(token.slice(7))` und antwortet bei ungültiger Sitzung mit HTTP 401. Service-Role- und Geoapify-Schlüssel kommen aus Umgebungsvariablen.
+
+Der sichtbare Code prüft Zahlentyp und endliche Koordinaten. Ein Teil der Bereichsprüfung war verdeckt. Der RPC `consume_geocode_limit` erhält die verifizierte `user.id`. RPC-Fehler führen zu 503 und ein Ergebnis ungleich `true` zu 429. Geoapify wird danach mit deutscher Sprache, Ergebnislimit 1 und zehn Sekunden Timeout aufgerufen. Im sichtbaren Anbieteraufruf wurden keine Gast-ID, Fotos oder Meldungstexte übermittelt.
+
+Das Dashboard zeigte ein Deployment vor drei Tagen und bis zur Einsicht keine registrierten Aufrufe oder Fehler. Die exakte Revision, die vollständige Bereichsprüfung, die Konkurrenzsicherheit des produktiven Limiters und die tatsächliche Protokollierung bleiben offen. Der Dashboard-Befund und der sichtbare Code belegen keine produktive Laufzeitabnahme.
+
+## Lokale Laufzeitprüfung mit Anbieterersatz
+
+Das lokale P1-Testprofil nutzt einen isolierten Handler mit einer synthetischen Antwort. Die Deno-Tests prüfen HTTP-Antworten, die Reihenfolge von Sitzungsprüfung, Limit und Anbieter, Koordinatengrenzen, die Weitergabe ausschließlich von Koordinaten an den Ersatz, abgelehnte oder fehlerhafte Limits sowie den Abbruch eines ausstehenden Anbieteraufrufs. Der Timeout-Test verwendet ein verkürztes Zeitlimit. Es werden keine Geoapify- oder Produktionsendpunkte angesprochen. Die Tests bilden die gemeldete Programmlogik nach. Die vollständig bereitgestellte produktive Funktion wurde dabei nicht ausgeführt.

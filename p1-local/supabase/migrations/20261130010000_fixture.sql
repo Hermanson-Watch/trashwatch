@@ -56,6 +56,8 @@ begin
     on conflict (bucket) do update set hits=g.hits+1 where g.hits<10;
   if not found then raise sqlstate 'PT429'; end if;
   return true;
+exception when sqlstate 'PT429' then
+  return false;
 end;
 $$;
 

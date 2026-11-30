@@ -23,3 +23,5 @@ Stand 30. November 2026. Die lokale Abnahme mit getrennten Buckets ist dokumenti
 - [ ] Die [Rollback-Schritte](README.md#geplanter-rollback) und den Wiederanlauf unterbrochener Löschvorgänge mit synthetischen Daten prüfen. Beim Rollback beide Buckets privat und lesbar halten. Der Altbestand bleibt erhalten.
 - [ ] Auf iOS und Android den Meldeablauf mit Kamera, Galerie, abgelehnter Standortfreigabe und schwacher Verbindung prüfen. Aufbewahrungsfristen, Zugriffs- und Löschanfragen bei verlorener Gastsitzung sowie Speicherkontingente klären.
 - [ ] Freigabeentscheidung mit geprüftem Commit, Storage-Version, Geocoding-Revision und den Ergebnissen der offenen Punkte festhalten. Ein produktiver Wechsel erfordert einen eigenen Auftrag.
+
+**Fortschritt zur Geocoding-Prüfung.** Dashboard und sichtbarer Produktionscode wurden manuell geprüft. Die lokale Laufzeitprüfung mit Anbieterersatz ist ergänzt. Für die Produktionsabnahme bleiben die genaue Revision, der vollständige Code einschließlich der Koordinatengrenzen und eine isolierte Prüfung dieser Revision offen. [Befunde und Nachweise](REVERSE_GEOCODE_REVIEW.md)

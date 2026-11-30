@@ -7,5 +7,4 @@ mkdir -p supabase/functions/{_shared,report-media,reverse-geocode}
 cp ../p0-local/supabase/functions/_shared/* supabase/functions/_shared/
 sed 's/const uploadBucket = admin.storage.from("report-images")/const uploadBucket = admin.storage.from("report-images-clean-p1")/' \
   ../p0-local/supabase/functions/report-media/index.ts > supabase/functions/report-media/index.ts
-sed 's/admin.rpc("p0_consume", { operation_name: "geocode", actor })/admin.rpc("consume_geocode_limit", { p_user: actor })/' \
-  ../p0-local/supabase/functions/reverse-geocode/index.ts > supabase/functions/reverse-geocode/index.ts
+cp edge-source/reverse-geocode/index.ts supabase/functions/reverse-geocode/index.ts

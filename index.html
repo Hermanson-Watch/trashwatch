@@ -5,24 +5,107 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="theme-color" content="#174c36">
 <title>TrashWatch 0.10</title>
-<style>
-:root{color-scheme:light dark;--bg:#eef4ef;--card:#fff;--ink:#18392b;--muted:#52675b;--line:#c9dbce;--soft:#e4f0e7;--green:#176342;--accent:#287b50}
-@media(prefers-color-scheme:dark){:root{--bg:#101b15;--card:#1c2a22;--ink:#e4f3e9;--muted:#b3c9ba;--line:#45634f;--soft:#263e30;--green:#216746;--accent:#a5d6a7}}
-*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:16px system-ui}header{background:#143e30;color:white;padding:24px 18px}.brand{max-width:600px;margin:auto;display:flex;align-items:center;gap:14px}h1{margin:0;font-size:30px}.brand small{color:#bce0c9}main{max-width:600px;margin:auto;padding:20px 16px}h2{margin:0 0 6px;font-size:27px}p{line-height:1.5}small,.muted,footer{color:var(--muted)}form{background:var(--card);padding:20px;border:1px solid var(--line);border-radius:22px;margin-top:20px}fieldset{border:0;padding:0;margin:0 0 24px;min-width:0}legend{font-weight:750;margin-bottom:12px}label{display:block;font-weight:600;margin:12px 0 6px}input:not([type=checkbox]),select,textarea,button{font:inherit;width:100%;padding:13px;border:1px solid var(--line);border-radius:12px;background:var(--card);color:var(--ink)}button{cursor:pointer;font-weight:650}button:disabled{opacity:.5;cursor:default}button.primary{background:var(--green);color:white;border:0;min-height:52px}button.secondary{background:var(--soft);color:var(--ink)}textarea{min-height:100px;resize:vertical}.photo{border:2px dashed var(--line);border-radius:16px;padding:18px;text-align:center}.photo span{display:block;font-size:30px}.photo input{margin-top:10px;font-size:13px}#preview{max-width:100%;max-height:260px;border-radius:12px;margin-top:12px}.categories{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.categories button{background:var(--soft);min-height:80px;font-size:14px}.categories button span{display:block;font-size:25px;margin-bottom:4px}.categories button[aria-pressed=true]{outline:3px solid var(--accent);outline-offset:-3px}.danger{display:flex;gap:10px;align-items:center;padding:12px;border:1px solid var(--line);border-radius:12px}.danger input{width:20px;height:20px;accent-color:var(--green)}#msg{white-space:pre-wrap;overflow-wrap:anywhere;font-size:14px}#success{background:var(--soft);border:1px solid var(--line);border-radius:16px;padding:20px;text-align:center;margin-top:16px}#success strong{display:block;font-size:23px;overflow-wrap:anywhere;margin:8px 0}.check{font-size:32px;color:var(--accent)}footer{text-align:center;padding:24px 0;font-size:13px}nav{display:flex;justify-content:space-around;gap:8px;border-top:1px solid var(--line);padding-top:15px;text-align:center;font-size:12px}nav span{flex:1}nav b{display:block;font-size:20px}[hidden]{display:none!important}:focus-visible{outline:3px solid var(--accent);outline-offset:3px}
-nav button{font-size:12px;flex:1;padding:9px 4px}nav button[aria-current=page]{background:var(--soft);border:2px solid var(--accent)}.report{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:16px;margin:12px 0;overflow-wrap:anywhere}.report img{width:100%;max-height:220px;object-fit:contain;border-radius:10px}.report h3{margin:8px 0}.report p{margin:6px 0}.report .state{color:var(--accent);font-weight:bold}
-.maplink{display:block;color:var(--accent);margin:12px 0;font-weight:650}dialog{max-width:95vw;max-height:95vh;background:var(--card);color:var(--ink);border:1px solid var(--line);border-radius:16px;padding:12px}dialog img{display:block;max-width:85vw;max-height:75vh;object-fit:contain;margin:auto}dialog::backdrop{background:#000b}.report img{cursor:zoom-in}
-</style>
+<link rel="stylesheet" href="./trashwatch.css">
 </head>
 <body>
-<header><div class="brand"><svg width="48" height="58" viewBox="0 0 64 76" aria-hidden="true"><path d="M32 73 C25 60 3 43 3 29 A29 29 0 1 1 61 29 C61 43 39 63 32 73Z" fill="#a5d6a7"/><path d="M19 40 Q10 15 47 12 Q52 43 19 40Z" fill="#174c36"/><path d="M15 48 L39 22" stroke="#a5d6a7" stroke-width="3" stroke-linecap="round"/></svg><div><h1>TrashWatch</h1><small>Gemeinsam gegen den Müll.</small></div></div></header>
-<main><div id="meldView"><h2>Entdeckt. Gemeldet.</h2><p class="muted">Dein Beitrag für eine saubere Umwelt.</p><small>Version 0.10 · Testbetrieb. Nur Testdaten verwenden. Keine Personen fotografieren.</small>
-<form id="form">
-<fieldset><legend>1. Müll fotografieren (optional)</legend><div class="photo"><label for="photo"><span aria-hidden="true">📷</span>Foto hinzufügen</label><small>Kamera oder Galerie</small><input id="photo" type="file" accept="image/jpeg,image/png,image/webp"><img id="preview" hidden alt="Fotovorschau"></div></fieldset>
-<fieldset><legend>2. Fundort erfassen</legend><button type="button" class="secondary" id="gps">◎ GPS-Standort erfassen</button><p id="loc" role="status">Kein GPS-Standort erfasst</p><small>GPS zeigt deinen aktuellen Standort. Prüfe, ob er dem Müllfundort entspricht.</small><button type="button" id="clearGps" hidden>GPS entfernen / Fundort korrigieren</button><a id="mapLink" class="maplink" hidden target="_blank" rel="noopener noreferrer">Fundort auf OpenStreetMap ansehen</a><small>Beim Öffnen der Karte werden Koordinaten an OpenStreetMap übertragen. Die Adresse kannst du anschließend hier eintragen.</small><button type="button" class="secondary" id="reverse" hidden>Adresse ermitteln (Geoapify)</button><small>Beim Klick werden GPS-Koordinaten über Supabase an Geoapify übertragen. Adressdaten: © OpenStreetMap contributors, powered by Geoapify.</small><p id="reverseStatus" role="status"></p><label for="address">Adresse oder Fundort</label><input id="address" maxlength="350" placeholder="Straße, Ort oder Beschreibung"><label for="city">Stadt / Gemeinde (bitte prüfen)</label><input id="city" maxlength="120" placeholder="z. B. Nürnberg"><label for="placeType">Art des Fundortes</label><select id="placeType"><option value="">Bitte auswählen</option><option value="public">Straße / öffentliche Fläche</option><option value="park">Grünanlage / Spielplatz</option><option value="private">Privatgrundstück</option><option value="forest">Wald / Flur</option><option value="unknown">Unklar / Sonstiges</option></select><div id="routing" class="report" role="status"></div></fieldset>
-<fieldset><legend>3. Müllart auswählen</legend><div class="categories" id="categories"></div><label for="category">Ausgewählte Müllart</label><select id="category" required><option value="">Bitte auswählen</option><option>Wilder Müll</option><option>Hausmüll</option><option>Sperrmüll</option><option>Elektroschrott</option><option>Bauschutt</option><option>Plastik</option><option>Gefahrstoffe</option><option>Sonstiges</option></select></fieldset>
-<fieldset><legend>4. Weitere Angaben</legend><label for="amount">Müllmenge</label><select id="amount"><option>Kleine Menge</option><option>Mehrere Müllsäcke</option><option>Große Ablagerung</option></select><label class="danger"><input type="checkbox" id="danger">Gefahr für Mensch oder Umwelt</label><label for="description">Beschreibung (optional)</label><textarea id="description" maxlength="1000" placeholder="Was hast du entdeckt?"></textarea></fieldset>
-<button class="primary" id="send" disabled>Testmeldung absenden</button><p id="msg" role="status">Verbindung wird vorbereitet …</p><section id="success" role="status" hidden><div class="check">✓</div><h3>Vielen Dank für deinen Einsatz!</h3><small>Deine Meldungsnummer</small><strong id="number"></strong><span id="status"></span></section>
-</form></div><section id="mineView" hidden><h2>Meine Meldungen</h2><p class="muted">Dein Beitrag für eine saubere Umwelt.</p><small>Gastmeldungen sind an diesen Browser gebunden. Beim Löschen der Browserdaten kann der Zugriff verloren gehen.</small><p><button id="refresh" class="secondary" type="button">↻ Aktualisieren</button></p><p id="mineMsg" role="status"></p><div id="reportList"></div><button id="more" type="button" hidden>Weitere Meldungen laden</button></section><footer>TrashWatch verfolgt Müll – keine Menschen.<p>Version 0.10</p><nav aria-label="Funktionsübersicht"><button id="navMeld" type="button" aria-current="page"><b>＋</b>Melden</button><button id="navMine" type="button"><b>☷</b>Meine Meldungen</button><button type="button" disabled><b>♧</b>Naturmodus<br>Geplant</button></nav></footer></main><dialog id="photoDialog"><button type="button" id="closePhoto">Schließen ✕</button><img id="largePhoto" alt="Vergrößertes Meldungsfoto"></dialog>
+<svg class="icon-library" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+  <symbol id="icon-add" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+  <symbol id="icon-list" viewBox="0 0 24 24"><path d="M9 6h11M9 12h11M9 18h11M4 6h.01M4 12h.01M4 18h.01"/></symbol>
+  <symbol id="icon-leaf" viewBox="0 0 24 24"><path d="M5 19c0-8 5-13 14-14 0 9-5 14-12 14m-2 1 8-8"/></symbol>
+  <symbol id="icon-target" viewBox="0 0 24 24"><circle cx="12" cy="12" r="6"/><circle cx="12" cy="12" r="2"/><path d="M12 2v4m0 12v4M2 12h4m12 0h4"/></symbol>
+  <symbol id="icon-camera" viewBox="0 0 24 24"><path d="M4 7h4l2-3h4l2 3h4v13H4z"/><circle cx="12" cy="13" r="3"/></symbol>
+  <symbol id="icon-check" viewBox="0 0 24 24"><path d="m4 12 5 5L20 6"/></symbol>
+  <symbol id="icon-trash" viewBox="0 0 24 24"><path d="M4 7h16M9 7V4h6v3m3 0-1 13H7L6 7m4 4v5m4-5v5"/></symbol>
+  <symbol id="icon-home" viewBox="0 0 24 24"><path d="m3 10 9-7 9 7m-2-1v11H5V9m5 11v-6h4v6"/></symbol>
+  <symbol id="icon-sofa" viewBox="0 0 24 24"><path d="M6 12V7h12v5m-14 0H3v6h18v-6h-3v3H6v-3zm1 6v3m14-3v3"/></symbol>
+  <symbol id="icon-plug" viewBox="0 0 24 24"><path d="M9 3v5m6-5v5M7 8h10v4a5 5 0 0 1-10 0zm5 9v4"/></symbol>
+  <symbol id="icon-build" viewBox="0 0 24 24"><path d="M3 5h18v14H3zm0 7h18M12 5v7m-5 0v7m10-7v7"/></symbol>
+  <symbol id="icon-bottle" viewBox="0 0 24 24"><path d="M10 3h4v5l3 3v8a2 2 0 0 1-2 2H9a2 2 0 0 1-2-2v-8l3-3zm-3 10h10"/></symbol>
+  <symbol id="icon-alert" viewBox="0 0 24 24"><path d="m12 3 10 17H2zm0 7v4m0 3h.01"/></symbol>
+  <symbol id="icon-box" viewBox="0 0 24 24"><path d="m3 7 9-4 9 4v10l-9 4-9-4zm0 0 9 4 9-4m-9 4v10"/></symbol>
+</svg>
+<header class="site-header">
+  <div class="topbar">
+    <div class="brand"><svg class="brand-logo" viewBox="0 0 64 76" aria-hidden="true"><path d="M32 73 C25 60 3 43 3 29 A29 29 0 1 1 61 29 C61 43 39 63 32 73Z" fill="#a5d6a7"/><path d="M19 40 Q10 15 47 12 Q52 43 19 40Z" fill="#174c36"/><path d="M15 48 L39 22" stroke="#a5d6a7" stroke-width="3" stroke-linecap="round"/></svg><div><h1>TrashWatch</h1><small>Gemeinsam gegen den Müll.</small></div></div>
+    <nav aria-label="Hauptnavigation">
+      <button id="navMeld" type="button" aria-current="page"><svg class="icon" aria-hidden="true"><use href="#icon-add"/></svg>Melden</button>
+      <button id="navMine" type="button"><svg class="icon" aria-hidden="true"><use href="#icon-list"/></svg>Meine Meldungen</button>
+      <button type="button" disabled><svg class="icon" aria-hidden="true"><use href="#icon-leaf"/></svg><span>Naturmodus<small>Geplant</small></span></button>
+    </nav>
+  </div>
+</header>
+<main>
+  <div id="meldView" class="report-layout">
+    <section class="intro" aria-labelledby="meldTitle">
+      <h2 id="meldTitle" tabindex="-1">Wilden Müll melden</h2>
+      <p>Beschreibe den Fundort und wähle die Müllart. Ein Foto ist freiwillig.</p>
+      <small>Testbetrieb. Bitte verwende nur Testdaten und fotografiere keine Personen.</small>
+    </section>
+    <form id="form">
+      <fieldset>
+        <legend>Fundort</legend>
+        <div class="location-actions">
+          <button type="button" class="secondary" id="gps"><svg class="icon" aria-hidden="true"><use href="#icon-target"/></svg>GPS-Standort erfassen</button>
+          <p id="loc" role="status">Kein GPS-Standort erfasst</p>
+          <small>Prüfe, ob dein aktueller Standort dem Müllfundort entspricht.</small>
+          <button type="button" id="clearGps" hidden>GPS entfernen / Fundort korrigieren</button>
+          <a id="mapLink" class="maplink" hidden target="_blank" rel="noopener noreferrer">Karte öffnen · Koordinaten an OpenStreetMap senden</a>
+          <button type="button" class="secondary" id="reverse" hidden>Adresse ermitteln (Geoapify)</button>
+          <small id="reverseNotice" hidden>Beim Klick werden Koordinaten über Supabase an Geoapify übermittelt. Adressdaten von © OpenStreetMap contributors, bereitgestellt über Geoapify.</small>
+          <p id="reverseStatus" role="status" hidden></p>
+        </div>
+        <label for="address">Adresse oder Fundort</label>
+        <input id="address" maxlength="350" placeholder="Straße, Ort oder Beschreibung">
+        <div class="field-grid">
+          <div><label for="city">Stadt / Gemeinde</label><input id="city" maxlength="120" placeholder="z. B. Nürnberg"></div>
+          <div><label for="placeType">Art des Fundortes</label><select id="placeType"><option value="">Bitte auswählen</option><option value="public">Straße / öffentliche Fläche</option><option value="park">Grünanlage / Spielplatz</option><option value="private">Privatgrundstück</option><option value="forest">Wald / Flur</option><option value="unknown">Unklar / Sonstiges</option></select></div>
+        </div>
+        <div id="routing" class="report" role="status"></div>
+      </fieldset>
+      <fieldset>
+        <legend>Müllart</legend>
+        <div class="categories" id="categories"></div>
+        <label for="category">Ausgewählte Müllart</label>
+        <select id="category" required><option value="">Bitte auswählen</option><option>Wilder Müll</option><option>Hausmüll</option><option>Sperrmüll</option><option>Elektroschrott</option><option>Bauschutt</option><option>Plastik</option><option>Gefahrstoffe</option><option>Sonstiges</option></select>
+      </fieldset>
+      <fieldset>
+        <legend>Weitere Angaben</legend>
+        <label for="amount">Müllmenge</label>
+        <select id="amount"><option>Kleine Menge</option><option>Mehrere Müllsäcke</option><option>Große Ablagerung</option></select>
+        <label class="danger"><input type="checkbox" id="danger">Gefahr für Mensch oder Umwelt</label>
+        <label for="description">Beschreibung (optional)</label>
+        <textarea id="description" maxlength="1000" placeholder="Was hast du entdeckt?"></textarea>
+      </fieldset>
+      <fieldset>
+        <legend>Foto <small>optional</small></legend>
+        <div class="photo">
+          <label for="photo"><svg class="icon" aria-hidden="true"><use href="#icon-camera"/></svg>Foto hinzufügen</label>
+          <small>Kamera oder Galerie · JPG, PNG oder WebP bis 10 MB</small>
+          <input id="photo" type="file" accept="image/jpeg,image/png,image/webp">
+          <img id="preview" hidden alt="Fotovorschau">
+        </div>
+      </fieldset>
+      <button class="primary" id="send" disabled>Testmeldung absenden</button>
+      <p id="msg" role="status">Verbindung wird vorbereitet …</p>
+      <section id="success" role="status" hidden>
+        <svg class="icon" aria-hidden="true"><use href="#icon-check"/></svg>
+        <h3>Meldung gespeichert</h3><small>Deine Meldungsnummer</small><strong id="number"></strong><span id="status"></span>
+      </section>
+    </form>
+  </div>
+  <section id="mineView" class="workspace-panel" hidden>
+    <h2 id="mineTitle" tabindex="-1">Meine Meldungen</h2>
+    <small>Gastmeldungen sind an diesen Browser gebunden. Beim Löschen der Browserdaten kann der Zugriff verloren gehen.</small>
+    <button id="refresh" class="secondary" type="button">Aktualisieren</button>
+    <p id="mineMsg" role="status"></p>
+    <div id="reportList"></div>
+    <button id="more" type="button" hidden>Weitere Meldungen laden</button>
+  </section>
+</main>
+<footer>TrashWatch verfolgt Müll – keine Menschen.</footer>
+<dialog id="photoDialog" aria-label="Meldungsfoto">
+  <button type="button" id="closePhoto">Schließen</button><img id="largePhoto" alt="Vergrößertes Meldungsfoto">
+</dialog>
 <script type="module">
 import { localP0, reportMedia, validateP0Config } from "./p0-client.mjs";
 import { photoInputAllowed, preparePhoto } from "./p0-photo.mjs";
@@ -31,10 +114,28 @@ let p0Config;
 const $ = id => document.getElementById(id);
 let client, coords=null, pending=null, previewUrl, gpsToken=0, busy=false;
 const msg=t=>$("msg").textContent=t;
-const icons=["🗑️","🏠","🛋️","🔌","🧱","♻️","⚠️","📦"];
-const category=$("category");
-const sync=()=>document.querySelectorAll("#categories button").forEach(b=>b.setAttribute("aria-pressed",String(b.dataset.value===category.value)));
-Array.from(category.options).slice(1).forEach((o,i)=>{const b=document.createElement("button");b.type="button";b.dataset.value=o.value;b.setAttribute("aria-pressed","false");const s=document.createElement("span");s.textContent=icons[i];s.setAttribute("aria-hidden","true");b.append(s,document.createTextNode(o.text));b.onclick=()=>{category.value=o.value;sync()};$("categories").append(b)});category.onchange=sync;
+const icons = ["trash", "home", "sofa", "plug", "build", "bottle", "alert", "box"];
+const category = $("category");
+const sync = () => document.querySelectorAll("#categories button").forEach(button => {
+  button.setAttribute("aria-pressed", String(button.dataset.value === category.value));
+});
+const svgNamespace = "http://www.w3.org/2000/svg";
+Array.from(category.options).slice(1).forEach((option, index) => {
+  const button = document.createElement("button");
+  button.type = "button";
+  button.dataset.value = option.value;
+  button.setAttribute("aria-pressed", "false");
+  const icon = document.createElementNS(svgNamespace, "svg");
+  icon.classList.add("icon");
+  icon.setAttribute("aria-hidden", "true");
+  const use = document.createElementNS(svgNamespace, "use");
+  use.setAttribute("href", "#icon-" + icons[index]);
+  icon.append(use);
+  button.append(icon, document.createTextNode(option.text));
+  button.onclick = () => { category.value = option.value; sync(); };
+  $("categories").append(button);
+});
+category.onchange = sync;
 function lockFields(lock){document.querySelectorAll("#form fieldset").forEach(f=>f.disabled=lock)}
 $("photo").onchange=()=>{if(previewUrl)URL.revokeObjectURL(previewUrl);const f=$("photo").files[0];$("preview").hidden=!f;if(f){previewUrl=URL.createObjectURL(f);$("preview").src=previewUrl}};
 function mapUrl(lat,lon){return "https://www.openstreetmap.org/?mlat="+encodeURIComponent(lat)+"&mlon="+encodeURIComponent(lon)+"#map=18/"+encodeURIComponent(lat)+"/"+encodeURIComponent(lon)}
@@ -52,7 +153,7 @@ $("city").oninput=refreshRouting;$("placeType").onchange=refreshRouting;$("addre
   refreshRouting();
 };refreshRouting();
 let reverseToken=0;
-function updateGps(){ ++reverseToken;$("reverse").hidden=!coords;$("reverse").disabled=false;$("reverseStatus").textContent=""; $("clearGps").hidden=!coords;$("mapLink").hidden=!coords;if(coords)$("mapLink").href=mapUrl(coords.latitude,coords.longitude);else $("mapLink").removeAttribute("href") }
+function updateGps(){ ++reverseToken;$("reverse").hidden=!coords;$("reverseNotice").hidden=!coords;$("reverseStatus").hidden=!coords;$("reverse").disabled=false;$("reverseStatus").textContent=""; $("clearGps").hidden=!coords;$("mapLink").hidden=!coords;if(coords)$("mapLink").href=mapUrl(coords.latitude,coords.longitude);else $("mapLink").removeAttribute("href") }
 $("reverse").onclick=async()=>{if(!coords||busy)return;const token=++reverseToken;const oldAddress=$("address").value;$("reverse").disabled=true;$("reverseStatus").textContent="Adresse wird gesucht …";try{if(!client)throw new Error("Verbindung noch nicht verfügbar.");let {data:sessionData,error:sessionError}=await client.auth.getSession();if(sessionError)throw sessionError;if(!sessionData.session){const login=await client.auth.signInAnonymously();if(login.error)throw login.error;sessionData=login.data}if(token!==reverseToken||busy)return;const {data,error}=await client.functions.invoke("reverse-geocode",{body:{lat:coords.latitude,lon:coords.longitude},headers:{Authorization:"Bearer "+sessionData.session.access_token}});if(error){let detail;try{detail=(await error.context.json()).error}catch{}throw new Error(detail||error.message)}if(token!==reverseToken||busy)return;const address=data?.address;if(!address)throw new Error("Keine Adresse gefunden.");if($("address").value!==oldAddress){$("reverseStatus").textContent="Adresse wurde manuell geändert. Bitte erneut suchen.";return}$("address").value=address;$("city").value=/(?:^|,)\s*904\d{2}\s+Nürnberg\s*(?:,|$)/i.test(address)?"Nürnberg":"";refreshRouting();$("reverseStatus").textContent="Adresse übernommen. Bitte Fundort prüfen."}catch(e){if(token===reverseToken)$("reverseStatus").textContent="Adresssuche fehlgeschlagen. Bitte manuell eingeben. "+e.message}finally{if(token===reverseToken)$("reverse").disabled=false}};
 $("clearGps").onclick=()=>{++gpsToken;coords=null;updateGps();$("loc").textContent="GPS entfernt. Bitte Fundort manuell eingeben oder GPS erneut erfassen.";$("address").focus()};
 $("closePhoto").onclick=()=>$("photoDialog").close();$("photoDialog").addEventListener("close",()=>$("largePhoto").removeAttribute("src"));
@@ -132,7 +233,7 @@ async function loadMine(append=false){
  if(token!==listToken)return;offset+=reports.length;info.textContent=offset?offset+" Meldung(en) angezeigt":"Noch keine Meldungen in diesem Browser vorhanden.";$("more").hidden=reports.length<20;
  }catch(e){if(token===listToken)info.textContent="Meldungen konnten nicht geladen werden: "+e.message}finally{if(token===listToken)$("refresh").disabled=false}
 }
-function showMine(mine){if(busy)return;$("meldView").hidden=mine;$("mineView").hidden=!mine;$("navMine").setAttribute("aria-current",mine?"page":"false");$("navMeld").setAttribute("aria-current",mine?"false":"page");if(mine)loadMine();else{++listToken;$("reportList").replaceChildren()}window.scrollTo(0,0)}
+function showMine(mine){if(busy)return;$("meldView").hidden=mine;$("mineView").hidden=!mine;$("navMine").setAttribute("aria-current",mine?"page":"false");$("navMeld").setAttribute("aria-current",mine?"false":"page");if(mine)loadMine();else{++listToken;$("reportList").replaceChildren()}window.scrollTo(0,0);$(mine?"mineTitle":"meldTitle").focus({preventScroll:true})}
 $("navMine").onclick=()=>showMine(true);$("navMeld").onclick=()=>showMine(false);$("refresh").onclick=()=>loadMine();$("more").onclick=()=>loadMine(true);
 </script>
 </body>

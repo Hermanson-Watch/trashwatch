@@ -74,9 +74,9 @@ test("Chromium: deutscher Meldeablauf, EXIF, Löschung und schmale Ansicht", { t
       response.end(JSON.stringify({ url: "http://127.0.0.1:54321", publicKey: "synthetic-key" }));
     } else if (path === "/p0-sdk.mjs") {
       response.setHeader("Content-Type", "text/javascript"); response.end(sdk);
-    } else if (["/", "/p0-client.mjs", "/p0-photo.mjs"].includes(path)) {
+    } else if (["/", "/p0-client.mjs", "/p0-photo.mjs", "/trashwatch.css"].includes(path)) {
       const isHtml = path === "/";
-      response.setHeader("Content-Type", isHtml ? "text/html; charset=utf-8" : "text/javascript");
+      response.setHeader("Content-Type", isHtml ? "text/html; charset=utf-8" : path.endsWith(".css") ? "text/css" : "text/javascript");
       response.end(await readFile(new URL(isHtml ? "index.html" : path.slice(1), root)));
     } else { response.writeHead(404).end(); }
   });
@@ -119,6 +119,29 @@ test("Chromium: deutscher Meldeablauf, EXIF, Löschung und schmale Ansicht", { t
       if (await evaluate('document.querySelector("#msg")?.textContent.startsWith("Bereit")')) break;
       await delay(70);
     }
+    const layout = await evaluate(`(() => {
+      const view = document.querySelector(".report-layout");
+      const nav = document.querySelector("#navMeld");
+      return {
+        sheets: document.styleSheets.length,
+        columns: getComputedStyle(view).gridTemplateColumns.split(" ").length,
+        navHeight: nav.getBoundingClientRect().height
+      };
+    })()`);
+    assert.equal(layout.sheets, 1);
+    assert.equal(layout.columns, 1);
+    assert.ok(layout.navHeight >= 44);
+    for (const width of [390, 768, 1280]) {
+      await send("Emulation.setDeviceMetricsOverride", { width, height:900, mobile:width < 900, deviceScaleFactor:1 });
+      assert.equal(await evaluate("document.documentElement.scrollWidth <= innerWidth"), true, "Seitlicher Überlauf bei " + width);
+    }
+    assert.equal(await evaluate('getComputedStyle(document.querySelector(".report-layout")).gridTemplateColumns.split(" ").length'), 2);
+    await send("Emulation.setEmulatedMedia", { features: [{ name:"prefers-color-scheme", value:"dark" },
+      { name:"prefers-reduced-motion", value:"reduce" }] });
+    assert.equal(await evaluate('getComputedStyle(document.documentElement).getPropertyValue("--canvas").trim()'), "#121c17");
+    assert.equal(await evaluate('getComputedStyle(document.querySelector(".intro")).animationName'), "none");
+    await send("Emulation.setDeviceMetricsOverride", { width:320, height:850, mobile:true, deviceScaleFactor:2 });
+
     const state = await evaluate(`(async () => {
       const get = id => document.getElementById(id);
       const wait = async f => { for (let i=0; i<60 && !f(); i++) await new Promise(r=>setTimeout(r,25)); if(!f())throw Error("Zustand nicht erreicht"); };
@@ -127,7 +150,9 @@ test("Chromium: deutscher Meldeablauf, EXIF, Löschung und schmale Ansicht", { t
       const fits = document.documentElement.scrollWidth === 320;
       get("navMine").click();
       await wait(() => get("mineMsg").textContent.startsWith("Noch keine"));
+      const mineFocus = document.activeElement.id;
       get("navMeld").click();
+      const reportFocus = document.activeElement.id;
       document.querySelector("#categories button").click();
       get("form").requestSubmit();
       const validation = get("msg").textContent;
@@ -162,11 +187,13 @@ test("Chromium: deutscher Meldeablauf, EXIF, Löschung und schmale Ansicht", { t
       window.confirm = () => true;
       get("reportList").querySelector("button").click();
       await wait(() => get("mineMsg").textContent.startsWith("Noch keine"));
-      return {initial,logo,fits,validation,link,manualClearedGps,route,preview,number,calls:testCalls};
+      return {initial,logo,fits,mineFocus,reportFocus,validation,link,manualClearedGps,route,preview,number,calls:testCalls};
     })()`);
     assert.match(state.initial, /^Bereit/);
     assert.equal(state.logo, true);
     assert.equal(state.fits, true);
+    assert.equal(state.mineFocus, "mineTitle");
+    assert.equal(state.reportFocus, "meldTitle");
     assert.match(state.validation, /Fundort/);
     assert.match(state.link, /49\.45/);
     assert.match(state.route, /SÖR/);

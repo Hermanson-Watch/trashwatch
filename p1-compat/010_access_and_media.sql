@@ -25,6 +25,7 @@ begin
         or confrelid = 'public.report_images'::regclass
       )
     )
+    or exists (select 1 from public.reports where id < 1 or id > 9007199254740991)
     or has_table_privilege('authenticated', 'public.geocode_limits', 'INSERT,UPDATE,DELETE')
     or has_table_privilege('anon', 'public.geocode_limits', 'INSERT,UPDATE,DELETE')
   then raise exception 'P1: Produktionsvertrag prüfen.';
@@ -80,7 +81,8 @@ begin
   if exists (select 1 from storage.objects o where o.bucket_id = 'report-images'
              and o.name ~ '^[0-9a-f-]{36}/[1-9][0-9]{0,15}/photo[.]jpg$')
      or exists (select 1 from public.report_images i
-                where i.image_url ~ '^[0-9a-f-]{36}/[1-9][0-9]{0,15}/photo[.]jpg$')
+                where split_part(i.image_url, '?', 1) ~
+                      '(^|/)[0-9a-f-]{36}/[1-9][0-9]{0,15}/photo[.]jpg$')
   then raise exception 'P1: Der neue Fotopfad ist bereits belegt.';
   end if;
 end;
@@ -88,14 +90,32 @@ $$;
 update storage.buckets set file_size_limit = 1572864, allowed_mime_types = array['image/jpeg']
 where id = 'report-images';
 
--- The existing Edge Function must call the limiter with a verified user ID via service_role.
-revoke execute on function public.consume_geocode_limit(uuid) from public, anon, authenticated;
-grant execute on function public.consume_geocode_limit(uuid) to service_role;
+-- The reported production ACL is already sufficient. Neither function is modified.
 do $$
 begin
-  if has_function_privilege('anon', 'public.consume_geocode_limit(uuid)', 'EXECUTE')
-     or has_function_privilege('authenticated', 'public.consume_geocode_limit(uuid)', 'EXECUTE')
-  then raise exception 'P1: Geocode-Ausführungsrecht über eine weitere Rolle prüfen.';
+  if exists (
+    select 1 from pg_proc f
+    where f.oid in (to_regprocedure('public.assign_report_number()'),
+                    to_regprocedure('public.consume_geocode_limit(uuid)'))
+      and (f.prosecdef or pg_get_userbyid(f.proowner) <> 'postgres'
+           or has_function_privilege('anon', f.oid, 'EXECUTE')
+           or has_function_privilege('authenticated', f.oid, 'EXECUTE')
+           or not has_function_privilege('service_role', f.oid, 'EXECUTE'))
+  ) or (
+    select array_agg(pg_get_userbyid(a.grantee)::text order by a.grantee)
+             filter (where a.privilege_type = 'EXECUTE' and not a.is_grantable
+                           and pg_get_userbyid(a.grantor) = 'postgres')
+    from pg_proc f
+    cross join lateral aclexplode(coalesce(f.proacl, acldefault('f', f.proowner))) a
+    where f.oid = to_regprocedure('public.consume_geocode_limit(uuid)')
+  ) is distinct from array(
+    select rolname::text from pg_roles where rolname in ('postgres', 'service_role') order by oid
+  ) or (
+    select count(*) from pg_proc f
+    cross join lateral aclexplode(coalesce(f.proacl, acldefault('f', f.proowner))) a
+    where f.oid = to_regprocedure('public.consume_geocode_limit(uuid)')
+  ) <> 2
+  then raise exception 'P1: Funktionsbesitz und Ausführungsrechte prüfen.';
   end if;
 end;
 $$;
@@ -224,6 +244,10 @@ language plpgsql set search_path = '' as $$
 begin
   if exists (
     select 1 from public.report_images i
+    where i.image_url is not null
+      and i.image_url !~ '^[0-9a-f-]{36}/[1-9][0-9]*/[a-zA-Z0-9_.-]+$'
+  ) or exists (
+    select 1 from public.report_images i
     where i.report_id = target and i.image_url is not null
       and (
         not starts_with(i.image_url, actor::text || '/' || target::text || '/')
@@ -239,7 +263,13 @@ begin
     where o.bucket_id = 'report-images'
       and starts_with(o.name, actor::text || '/' || target::text || '/')
       and (o.name !~ '^[0-9a-f-]{36}/[1-9][0-9]*/[a-zA-Z0-9_.-]+$'
-           or split_part(o.name, '/', 3) in ('.', '..'))
+           or split_part(o.name, '/', 3) in ('.', '..')
+           or (
+             o.name <> actor::text || '/' || target::text || '/photo.jpg'
+             and not exists (
+               select 1 from public.report_images i where i.report_id = target and i.image_url = o.name
+             )
+           ))
   ) then
     raise sqlstate 'PT409' using message = 'Historische Fotozuordnung muss geprüft werden.';
   end if;

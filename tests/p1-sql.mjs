@@ -6,6 +6,8 @@ import { test } from "node:test";
 const require = createRequire(new URL("../p0-local/package.json", import.meta.url));
 const { PGlite } = require("@electric-sql/pglite");
 const fixture = new URL("../p1-local/supabase/migrations/20261130010000_fixture.sql", import.meta.url);
+const legacyCheck = new URL("../p1-compat/005_read_only_legacy_image.sql", import.meta.url);
+const formatCheck = new URL("../p1-compat/006_read_only_legacy_url_format.sql", import.meta.url);
 const migration = new URL("../p1-compat/010_access_and_media.sql", import.meta.url);
 
 test("P1: historische Daten, private Mehrfachfotos, Altpfade, Limits und Löschung", async () => {
@@ -43,7 +45,15 @@ test("P1: historische Daten, private Mehrfachfotos, Altpfade, Limits und Löschu
     await db.exec("create table public.extra_fk (id bigint references public.reports(id))");
     await assert.rejects(db.exec(candidate), /Produktionsvertrag prüfen/);
     await db.exec("rollback; drop table public.extra_fk");
+    await db.exec("grant execute on function consume_geocode_limit(uuid) to authenticated");
+    await assert.rejects(db.exec(candidate), /Funktionsbesitz und Ausführungsrechte prüfen/);
+    await db.exec("rollback; revoke execute on function consume_geocode_limit(uuid) from authenticated");
+    const acl = async () => (await db.query(`select proacl::text from pg_proc where oid in
+      ('public.consume_geocode_limit(uuid)'::regprocedure, 'public.assign_report_number()'::regprocedure)
+      order by proname`)).rows;
+    const initialAcl = await acl();
     await db.exec(candidate);
+    assert.deepEqual(await acl(), initialAcl);
     const session = async uid => {
       await db.exec("reset role; set role authenticated");
       await db.query("select set_config('request.jwt.claim.sub',$1,false)", [uid]);
@@ -71,6 +81,55 @@ test("P1: historische Daten, private Mehrfachfotos, Altpfade, Limits und Löschu
     assert.deepEqual(await rows("select deleting_at from reports where id=1"), [{deleting_at:null}]);
     await assert.rejects(db.query("select p0_begin_delete($1,3)", [a]), {code:"PT409"});
     assert.deepEqual(await rows("select deleting_at from reports where id=3"), [{deleting_at:null}]);
+    // An unlinked legacy object requires review before the report enters the queue.
+    await assert.rejects(db.query("select p0_begin_delete($1,1)", [a]), {code:"PT409"});
+    const trusted = "https://synthetic.supabase.co";
+    const url = trusted + "/storage/v1/object/sign/report-images/" + orphan + "?token=synthetic";
+    const [{id: historicalId}] = await rows(
+      "insert into report_images (report_id,image_url) values (1,$1) returning id", [url]);
+    const diagnostic = (await readFile(legacyCheck, "utf8"))
+      .replace("REPLACE-WITH-VERIFIED-PROJECT", "synthetic")
+      .replace("values (1::bigint", "values (" + historicalId + "::bigint");
+    const formatQuery = (await readFile(formatCheck, "utf8"))
+      .replace("REPLACE-WITH-VERIFIED-PROJECT", "synthetic")
+      .replace("values (1::bigint", "values (" + historicalId + "::bigint");
+    assert.deepEqual(await rows(formatQuery), [{
+      image_exists:true, verified_origin_configured:true, url_form:"https",
+      host_class:"configured_project_host", route_class:"storage_object", route_mode:"sign",
+      bucket_class:"expected_bucket", has_query:true, has_fragment:false,
+      path_has_percent_encoding:false, path_has_whitespace:false, expected_key_shape:true,
+      noncanonical_origin_case:false, has_outer_whitespace:false,
+    }]);
+    const transform = url.replace("/object/", "/render/image/").replace("orphan.png", "orphan%20photo.png");
+    await db.query("update report_images set image_url=$1 where id=$2", [transform, historicalId]);
+    const [transformFormat] = await rows(formatQuery);
+    assert.equal(transformFormat.route_class, "storage_image_transform");
+    assert.equal(transformFormat.path_has_percent_encoding, true);
+    assert.equal(transformFormat.expected_key_shape, false);
+    assert.ok(!JSON.stringify(transformFormat).includes("synthetic"));
+    await db.query("update report_images set image_url=$1 where id=$2", [url,historicalId]);
+    const [match] = await rows(diagnostic);
+    assert.equal(match.assessment, "exact_metadata_match");
+    assert.equal(match.exact_object_count, 1);
+    assert.equal(JSON.stringify(match).includes("token"), false);
+    await db.query("update report_images set image_url=$1 where id=$2", [url.replace(trusted, trusted + ".invalid"),historicalId]);
+    assert.equal((await rows(diagnostic))[0].assessment, "manual_review_required");
+    await db.query("update report_images set image_url=$1 where id=$2", [url.replace(orphan, legacyB), historicalId]);
+    const [foreignMatch] = await rows(diagnostic);
+    assert.equal(foreignMatch.exact_object_count, 1);
+    assert.equal(foreignMatch.owner_path_matches, false);
+    assert.equal(foreignMatch.assessment, "manual_review_required");
+    await db.query("update report_images set image_url=$1 where id=$2", [url,historicalId]);
+    const [{id: sharedId}] = await rows(
+      "insert into report_images (report_id,image_url) values (2,$1) returning id", [orphan]);
+    assert.equal((await rows(diagnostic))[0].assessment, "manual_review_required");
+    await db.query("delete from report_images where id=$1", [sharedId]);
+    await assert.rejects(db.query("select p0_begin_delete($1,6)", [a]), {code:"PT409"});
+    assert.deepEqual(await rows("select deleting_at from reports where id in (1,6) order by id"),
+      [{deleting_at:null},{deleting_at:null}]);
+    // Model an independently approved correction in the disposable fixture only.
+    await db.query("update report_images set image_url=$1 where id=$2", [orphan,historicalId]);
+    await assert.rejects(db.query("insert into storage.objects values ('report-images',$1)", [a + "/1/stale.jpg"]), {code:"42501"});
     await db.query("select p0_begin_delete($1,1)", [a]);
     assert.deepEqual(await rows("select * from p0_photo_paths($1,1)", [a]),
       [{object_name:legacyA},{object_name:orphan},{object_name:second}]);

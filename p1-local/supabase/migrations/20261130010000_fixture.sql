@@ -59,6 +59,11 @@ begin
 end;
 $$;
 
+revoke execute on function public.assign_report_number(), public.consume_geocode_limit(uuid)
+  from public, anon, authenticated;
+grant execute on function public.assign_report_number(), public.consume_geocode_limit(uuid)
+  to service_role;
+
 create policy reports_insert_own on public.reports for insert to authenticated
   with check (user_id = (select auth.uid()));
 create policy reports_select_own on public.reports for select to authenticated

@@ -9,16 +9,24 @@ Deno.serve(localEndpoint(async (request) => {
   const maintenance = action === "sweep";
   const session = maintenance ? null : await authenticate(request);
   const admin = session?.admin ?? await maintenanceAdmin(request);
-  const bucket = admin.storage.from("report-images");
+  const uploadBucket = admin.storage.from("report-images");
 
   async function finishDeletion(actor: string, id: string) {
     for (let batch = 0; batch < 10; batch++) {
       const paths = await admin.rpc("p0_photo_paths", { actor, target: id });
       check(paths.error);
-      const names = paths.data.map((row: { object_name: string }) => row.object_name);
-      if (!names.length) break;
-      const removed = await bucket.remove(names);
-      if (removed.error) throw new RequestError(503, "Fotolöschung wird erneut versucht.");
+      const objects: { bucket_id: string; object_name: string }[] = paths.data;
+      if (!objects.length) break;
+      const buckets = ["report-images", "report-images-clean-p1"];
+      if (objects.some(object => !buckets.includes(object.bucket_id))) {
+        throw new RequestError(503, "Unbekannter Fotospeicher.");
+      }
+      for (const bucketId of buckets) {
+        const names = objects.filter(object => object.bucket_id === bucketId).map(object => object.object_name);
+        if (!names.length) continue;
+        const removed = await admin.storage.from(bucketId).remove(names);
+        if (removed.error) throw new RequestError(503, "Fotolöschung wird erneut versucht.");
+      }
     }
     check((await admin.rpc("p0_finish_delete", { actor, target: id })).error);
   }
@@ -76,7 +84,7 @@ Deno.serve(localEndpoint(async (request) => {
   }
   if (clean.length > PHOTO_LIMIT) throw new RequestError(413, "Das Foto ist zu groß.");
   const object = actor + "/" + id + "/photo.jpg";
-  const stored = await bucket.upload(object, clean, { upsert: true, contentType: "image/jpeg", cacheControl: "0" });
+  const stored = await uploadBucket.upload(object, clean, { upsert: true, contentType: "image/jpeg", cacheControl: "0" });
   if (stored.error) throw new RequestError(503, "Foto konnte nicht gespeichert werden. Bitte erneut versuchen.");
   check((await admin.rpc("p0_attach_photo", { actor, target: id })).error);
   return { ok: true };

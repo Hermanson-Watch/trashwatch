@@ -14,6 +14,7 @@ test("Isolierter Supabase-Stack: Gäste, Dateien, Löschung und Tagesgrenzen", {
   const { url, publicKey } = validateP0Config({ url: status.API_URL, publicKey: status.PUBLISHABLE_KEY || status.ANON_KEY });
   const service = status.SERVICE_ROLE_KEY;
   assert.ok(service, "Lokaler Wartungsschlüssel fehlt.");
+  const bucket = profile === "p1" ? "report-images-clean-p1" : "report-images";
   const jpeg = Buffer.from(readFileSync(new URL("./photo.base64", import.meta.url), "utf8").trim(), "base64");
 
   async function request(path, { token, method = "GET", body, contentType, prefer } = {}) {
@@ -67,25 +68,25 @@ test("Isolierter Supabase-Stack: Gäste, Dateien, Löschung und Tagesgrenzen", {
     { token: g.token, method: "POST", body, contentType: body === undefined ? undefined : "image/jpeg" },
   );
   const object = (g, id) => g.id + "/" + id + "/photo.jpg";
-  const sign = (g, path) => request("/storage/v1/object/sign/report-images/" + path, {
+  const sign = (g, path) => request("/storage/v1/object/sign/" + bucket + "/" + path, {
     token: g.token, method: "POST", body: { expiresIn: 60 },
   });
   assert.equal((await media(a, "upload", bid, jpeg)).status, 404);
   assert.equal((await media(b, "upload", aid, jpeg)).status, 404);
   assert.equal((await media(a, "upload", aid, Buffer.from("kein Bild"))).status, 422);
   assert.equal((await media(a, "upload", aid, Buffer.alloc(1572865))).status, 413);
-  assert.ok([400, 403].includes((await request("/storage/v1/object/report-images/" + object(a, aid), {
+  assert.ok([400, 403].includes((await request("/storage/v1/object/" + bucket + "/" + object(a, aid), {
     method: "POST", token: a.token, body: jpeg, contentType: "image/jpeg",
   })).status));
-  assert.ok((await request("/storage/v1/object/upload/sign/report-images/" + object(a, aid), {
+  assert.ok((await request("/storage/v1/object/upload/sign/" + bucket + "/" + object(a, aid), {
     method: "POST", token: a.token, body: {},
   })).status >= 400);
   assert.equal((await media(a, "upload", aid, jpeg)).status, 200);
   assert.equal((await media(b, "upload", bid, jpeg)).status, 200);
   assert.equal((await media(a, "upload", aid, jpeg)).status, 200);
 
-  const aImages = await request(images + "?select=report_id,image_url", { token: a.token });
-  assert.deepEqual(aImages.data, [{ report_id: aid, image_url: object(a, aid) }]);
+  const aImages = await request(images + "?select=report_id,image_url,storage_bucket", { token: a.token });
+  assert.deepEqual(aImages.data, [{ report_id: aid, image_url: object(a, aid), storage_bucket: bucket }]);
   assert.deepEqual((await request(images + "?select=report_id", { token: b.token })).data, [{ report_id: bid }]);
   assert.equal((await request(images, {
     method: "POST", token: a.token, body: { report_id: bid, image_url: object(a, aid) },
@@ -94,7 +95,7 @@ test("Isolierter Supabase-Stack: Gäste, Dateien, Löschung und Tagesgrenzen", {
   assert.equal(ownLink.status, 200);
   assert.ok((await sign(a, object(b, bid))).status >= 400);
   assert.ok((await sign(b, object(a, aid))).status >= 400);
-  assert.ok((await request("/storage/v1/object/public/report-images/" + object(a, aid))).status >= 400);
+  assert.ok((await request("/storage/v1/object/public/" + bucket + "/" + object(a, aid))).status >= 400);
   const signed = new URL("/storage/v1" + ownLink.data.signedURL, url);
   assert.equal(signed.origin, url);
   const download = await fetch(signed);

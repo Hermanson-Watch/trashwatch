@@ -3,6 +3,7 @@ import { execFileSync } from "node:child_process";
 import { copyFileSync, readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { test } from "node:test";
+import { setTimeout as delay } from "node:timers/promises";
 import { validateP0Config } from "../p0-client.mjs";
 
 const require = createRequire(new URL("../p0-local/package.json", import.meta.url));
@@ -22,7 +23,11 @@ test("P1: vor dem Wechsel ausgestellte Uploadlinks im lokalen Storage", {
       return fetch(input, { ...init, redirect:"error" });
     } } };
   const guest = createClient(url, publicKey, options);
-  const bearer = createClient(url, publicKey, options).storage.from("report-images");
+  const noSession = createClient(url, publicKey, options);
+  const legacyBucket = "report-images";
+  const cleanBucket = "report-images-clean-p1";
+  const bearer = noSession.storage.from(legacyBucket);
+  const cleanBearer = noSession.storage.from(cleanBucket);
   assert.ok(status.SERVICE_ROLE_KEY, "Lokaler Dienstschlüssel fehlt.");
   const admin = createClient(url, status.SERVICE_ROLE_KEY, {
     ...options, global:{ ...options.global, headers:{ apikey:publicKey } },
@@ -47,42 +52,81 @@ test("P1: vor dem Wechsel ausgestellte Uploadlinks im lokalen Storage", {
       }).select("id").single();
       assert.ok(report.data?.id, "Synthetische Meldung fehlt.");
       const path = signup.data.user.id + "/" + report.data.id + "/" + name;
-      const { data } = await guest.storage.from("report-images").createSignedUploadUrl(path, { upsert });
+      const { data } = await guest.storage.from(legacyBucket).createSignedUploadUrl(path, { upsert });
       assert.ok(data?.token, "Eine Testberechtigung konnte vor dem Wechsel nicht ausgestellt werden.");
       cases.push({ name, upsert, path, reportId:report.data.id, token:data.token });
     }
   }
   const controlPath = cases[0].path.replace(/legacy[.]jpg$/, "control.jpg");
-  const control = await guest.storage.from("report-images").createSignedUploadUrl(controlPath);
+  const control = await guest.storage.from(legacyBucket).createSignedUploadUrl(controlPath);
   assert.ok(control.data?.token, "Die Kontroll-Berechtigung fehlt.");
   const beforeControl = await bearer.uploadToSignedUrl(controlPath, control.data.token, clean, uploadOptions);
   assert.ok(!beforeControl.error, "Die Kontroll-Anfrage vor der Migration muss funktionieren.");
-  assert.ok(!(await admin.storage.from("report-images").remove([controlPath])).error);
-  const legacyExisting = cases.find(entry => entry.name === "legacy.jpg" && entry.upsert);
-  assert.ok(!(await admin.storage.from("report-images").upload(legacyExisting.path, clean, uploadOptions)).error);
+  assert.ok(!(await admin.storage.from(legacyBucket).remove([controlPath])).error);
+  for (const entry of cases.filter(entry => entry.upsert)) {
+    const stored = await admin.storage.from(legacyBucket).upload(entry.path, clean, uploadOptions);
+    assert.ok(!stored.error, "Das synthetische Altbild konnte nicht angelegt werden.");
+    const attached = await admin.from("report_images").insert({
+      report_id:entry.reportId, image_url:entry.path, image_type:"before",
+    });
+    assert.ok(!attached.error, "Das synthetische Altbild konnte nicht zugeordnet werden.");
+  }
+  for (const issuer of [guest, admin]) {
+    const earlyLink = await issuer.storage.from(cleanBucket).createSignedUploadUrl(cases[2].path);
+    assert.ok(earlyLink.error, "Der neue Bucket darf vor der Migration keine Uploadlinks ausstellen.");
+  }
 
   copyFileSync(new URL("../p1-compat/010_access_and_media.sql", import.meta.url),
     new URL("supabase/migrations/20261130010001_compat.sql", cwd));
   execFileSync("supabase", ["migration", "up", "--local"], { cwd, stdio:["ignore","ignore","inherit"] });
 
+  for (let attempt = 0; attempt < 20; attempt++) {
+    const ready = await admin.from("reports").select("deleting_at").limit(0);
+    if (!ready.error) break;
+    assert.ok(attempt < 19, "Das lokale Schema war nach der Migration nicht verfügbar.");
+    await delay(250);
+  }
+  async function uploadViaMedia(entry) {
+    const response = await options.global.fetch(url + "/functions/v1/report-media?action=upload&id=" + entry.reportId, {
+      method:"POST", headers:{ apikey:publicKey, Authorization:"Bearer " + signup.data.session.access_token,
+        "Content-Type":"image/jpeg" }, body:input,
+    });
+    assert.equal(response.status, 200, "Die bereinigte Pipeline muss EXIF-haltige Eingaben verarbeiten.");
+    const stored = await admin.storage.from(cleanBucket).download(entry.path);
+    assert.ok(stored.data, "Bereinigtes Bild im neuen Bucket fehlt.");
+    const bytes = Buffer.from(await stored.data.arrayBuffer());
+    assert.ok(!bytes.includes(exif), "Die Pipeline muss EXIF entfernen.");
+    return bytes;
+  }
   const reservedExisting = cases.find(entry => entry.name === "photo.jpg" && entry.upsert);
-  assert.ok(!(await admin.storage.from("report-images").upload(reservedExisting.path, clean, uploadOptions)).error);
-  // Seed the already validated comparison image through the existing table contract.
-  const attached = await admin.from("report_images").insert({
-    report_id:reservedExisting.reportId, image_url:reservedExisting.path, image_type:"before",
-  });
-  assert.ok(!attached.error, "Das lokale Vergleichsbild konnte nicht zugeordnet werden.");
-  const afterMint = await guest.storage.from("report-images").createSignedUploadUrl(cases[2].path);
-  assert.ok(afterMint.error, "Ein Gast darf nach dem Wechsel keine neuen Uploadlinks ausstellen.");
+  const cleanBefore = await uploadViaMedia(reservedExisting);
+  const legacyRead = await guest.storage.from(legacyBucket).createSignedUrl(reservedExisting.path, 60);
+  const cleanRead = await guest.storage.from(cleanBucket).createSignedUrl(reservedExisting.path, 60);
+  assert.ok(legacyRead.data && cleanRead.data, "Beide zugeordneten Bilder müssen privat lesbar bleiben.");
+
+  for (const bucketId of [legacyBucket, cleanBucket]) {
+    const afterMint = await guest.storage.from(bucketId).createSignedUploadUrl(cases[2].path);
+    assert.ok(afterMint.error, "Gäste dürfen keine Uploadlinks mehr ausstellen.");
+    const direct = await guest.storage.from(bucketId).upload(cases[2].path, input, uploadOptions);
+    assert.ok(direct.error, "Direkter Gast-Upload muss gesperrt sein.");
+  }
 
   for (const entry of cases) {
-    const result = await bearer.uploadToSignedUrl(entry.path, entry.token, input, { ...uploadOptions, upsert:entry.upsert });
-    if (entry.name === "legacy.jpg") assert.ok(result.error, "Alter Pfad muss gesperrt sein.");
-    const object = await admin.storage.from("report-images").download(entry.path);
-    const stored = object.data ? Buffer.from(await object.data.arrayBuffer()) : null;
-    if (!result.error) assert.ok(stored?.equals(input), "Ein akzeptiertes Original muss unverändert erkennbar sein.");
-    else if (entry.upsert) assert.ok(stored?.equals(clean), "Bei Abweisung muss das bestehende Bild unverändert bleiben.");
-    else assert.equal(stored, null, "Bei Abweisung darf kein Objekt angelegt werden.");
-    t.diagnostic(`${entry.name} · ${entry.upsert ? "Überschreiben" : "Anlegen"} · ${result.error ? "abgewiesen" : "akzeptiert; EXIF blieb erhalten"}`);
+    for (const [bucketId, client] of [[legacyBucket, bearer], [cleanBucket, cleanBearer]]) {
+      const result = await client.uploadToSignedUrl(entry.path, entry.token, input,
+        { ...uploadOptions, upsert:entry.upsert });
+      assert.ok(result.error, "Ein Altlink wurde nach dem Wechsel akzeptiert.");
+      const object = await admin.storage.from(bucketId).download(entry.path);
+      const stored = object.data ? Buffer.from(await object.data.arrayBuffer()) : null;
+      if (bucketId === legacyBucket && entry.upsert) {
+        assert.ok(stored?.equals(clean), "Das Altbild wurde verändert.");
+      } else if (bucketId === cleanBucket && entry === reservedExisting) {
+        assert.ok(stored?.equals(cleanBefore), "Das bereinigte Bild wurde verändert.");
+      } else {
+        assert.equal(stored, null, "Der abgewiesene Altlink hinterließ ein Objekt.");
+      }
+      t.diagnostic(`${bucketId} · ${entry.name} · ${entry.upsert ? "Überschreiben" : "Anlegen"} · abgewiesen`);
+    }
   }
+  await uploadViaMedia(cases.find(entry => entry.name === "photo.jpg" && !entry.upsert));
 });

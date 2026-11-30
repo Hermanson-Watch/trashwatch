@@ -38,7 +38,7 @@ export function createClient(url) {
         return { data: { session } };
       }
     },
-    storage: {from:()=>({createSignedUrl:async()=>({data:{signedUrl:"data:image/jpeg;base64,${input.trim()}"}})})},
+    storage: {from:(bucket)=>({createSignedUrl:async()=>{if(bucket!=="report-images-clean-p1")throw Error("unexpected photo bucket");return {data:{signedUrl:"data:image/jpeg;base64,${input.trim()}"}}}})},
     functions: { invoke: async (name, options) => {
       calls.push({action:name, ...options.body});
       return {data:{address:"Teststraße, 90402 Nürnberg"}};
@@ -52,7 +52,7 @@ export function createClient(url) {
         },
         select:()=>({eq:()=>name === "reports"
           ? {order:()=>({range:async()=>({data:saved?[saved]:[]})})}
-          : Promise.resolve({data:[{image_url:"test-guest/1/photo.jpg"}]})})
+          : Promise.resolve({data:[{image_url:"test-guest/1/photo.jpg",storage_bucket:"report-images-clean-p1"}]})})
       };
     }
   };

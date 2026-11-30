@@ -8,6 +8,7 @@ const { PGlite } = require("@electric-sql/pglite");
 const fixture = new URL("../p1-local/supabase/migrations/20261130010000_fixture.sql", import.meta.url);
 const legacyCheck = new URL("../p1-compat/005_read_only_legacy_image.sql", import.meta.url);
 const formatCheck = new URL("../p1-compat/006_read_only_legacy_url_format.sql", import.meta.url);
+const rawKeyCheck = new URL("../p1-compat/007_read_only_legacy_storage_match.sql", import.meta.url);
 const migration = new URL("../p1-compat/010_access_and_media.sql", import.meta.url);
 
 test("P1: historische Daten, private Mehrfachfotos, Altpfade, Limits und Löschung", async () => {
@@ -40,6 +41,8 @@ test("P1: historische Daten, private Mehrfachfotos, Altpfade, Limits und Löschu
     await db.exec("update reports set report_number='TW-ALT-000001' where id=1");
     await db.query("insert into report_images (report_id,image_url,ai_analyzed) values (1,$1,true),(1,$2,null),(2,$3,null),(3,$3,null)", [legacyA,second,legacyB]);
     await db.query("insert into storage.objects values ('report-images',$1),('report-images',$2),('report-images',$3),('report-images',$4)", [legacyA,second,orphan,legacyB]);
+    const legacyKey = "Archive/slot_1/Photo@1.JPG";
+    await db.query("insert into storage.objects values ('report-images',$1)", [legacyKey]);
     await db.exec("create policy fixture_other_bucket on storage.objects for all to authenticated using (bucket_id='other') with check (bucket_id='other')");
     const candidate = await readFile(migration, "utf8");
     await db.exec("create table public.extra_fk (id bigint references public.reports(id))");
@@ -112,6 +115,20 @@ test("P1: historische Daten, private Mehrfachfotos, Altpfade, Limits und Löschu
     assert.equal(match.assessment, "exact_metadata_match");
     assert.equal(match.exact_object_count, 1);
     assert.equal(JSON.stringify(match).includes("token"), false);
+    const rawKeyQuery = (await readFile(rawKeyCheck, "utf8"))
+      .replace("REPLACE-WITH-VERIFIED-PROJECT", "synthetic")
+      .replace("values (1::bigint", "values (" + historicalId + "::bigint");
+    const rawKeyUrl = url.replace(orphan, legacyKey);
+    await db.query("update report_images set image_url=$1 where id=$2", [rawKeyUrl,historicalId]);
+    assert.deepEqual(await rows(rawKeyQuery), [{
+      image_exists:true, report_exists:true, key_usable:true, exact_object_count:1,
+      other_matching_references:0, owner_folder_matches:false, report_folder_matches:false,
+      assessment:"unique_storage_key_match",
+    }]);
+    await db.query("update report_images set image_url=$1 where id=$2", [rawKeyUrl.replace("Photo@", "photo@"),historicalId]);
+    assert.equal((await rows(rawKeyQuery))[0].exact_object_count, 0);
+    await db.query("update report_images set image_url=$1 where id=$2", [rawKeyUrl.replace("slot_1", ".."),historicalId]);
+    assert.equal((await rows(rawKeyQuery))[0].key_usable, false);
     await db.query("update report_images set image_url=$1 where id=$2", [url.replace(trusted, trusted + ".invalid"),historicalId]);
     assert.equal((await rows(diagnostic))[0].assessment, "manual_review_required");
     await db.query("update report_images set image_url=$1 where id=$2", [url.replace(orphan, legacyB), historicalId]);
@@ -130,13 +147,23 @@ test("P1: historische Daten, private Mehrfachfotos, Altpfade, Limits und Löschu
     // Model an independently approved correction in the disposable fixture only.
     await db.query("update report_images set image_url=$1 where id=$2", [orphan,historicalId]);
     await assert.rejects(db.query("insert into storage.objects values ('report-images',$1)", [a + "/1/stale.jpg"]), {code:"42501"});
+    const p1photo = a + "/1/photo.jpg";
+    await db.query("insert into storage.objects values ('report-images-clean-p1',$1)", [p1photo]);
+    await db.query("select p0_attach_photo($1,1)", [a]);
+    await session(a);
+    assert.deepEqual(await rows("select name from storage.objects where bucket_id='report-images-clean-p1'"), [{name:p1photo}]);
+    await session(b);
+    assert.deepEqual(await rows("select name from storage.objects where bucket_id='report-images-clean-p1'"), []);
+    await db.exec("reset role; set role service_role");
+    await assert.rejects(db.query("update storage.objects set bucket_id='report-images' where name=$1", [p1photo]), {code:"42501"});
     await db.query("select p0_begin_delete($1,1)", [a]);
     assert.deepEqual(await rows("select * from p0_photo_paths($1,1)", [a]),
-      [{object_name:legacyA},{object_name:orphan},{object_name:second}]);
+      [{bucket_id:"report-images",object_name:legacyA},{bucket_id:"report-images",object_name:orphan},
+       {bucket_id:"report-images-clean-p1",object_name:p1photo},{bucket_id:"report-images",object_name:second}]);
     await assert.rejects(db.query("select p0_finish_delete($1,1)", [a]), {code:"PT409"});
     await assert.rejects(db.query("insert into storage.objects values ('report-images',$1)", [a + "/1/photo.jpg"]), {code:"42501"});
     // Simulate the Storage API removing the objects listed by the deletion RPC.
-    await db.query("delete from storage.objects where name=any($1)", [[legacyA,second,orphan]]);
+    await db.query("delete from storage.objects where name=any($1)", [[legacyA,second,orphan,p1photo]]);
     await db.query("select p0_finish_delete($1,1)", [a]);
     assert.deepEqual(await rows("select id from reports order by id"), [{id:2},{id:3},{id:4},{id:6}]);
     assert.deepEqual(await rows("select report_id from report_images order by report_id"), [{report_id:2},{report_id:3}]);

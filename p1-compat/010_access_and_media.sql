@@ -34,6 +34,8 @@ end;
 $$;
 
 alter table public.reports add column deleting_at timestamptz;
+alter table public.report_images add column storage_bucket text not null default 'report-images'
+  check (storage_bucket in ('report-images', 'report-images-clean-p1'));
 -- For a busy table create an equivalent index CONCURRENTLY in an approved separate step.
 create index if not exists trashwatch_p1_report_images_report_id_idx
   on public.report_images (report_id);
@@ -60,35 +62,27 @@ create policy trashwatch_p1_server_report_update on public.reports as restrictiv
 
 create policy trashwatch_p1_visible_objects on storage.objects as restrictive
   for select to public using (
-    bucket_id <> 'report-images' or (
+    bucket_id not in ('report-images', 'report-images-clean-p1') or (
       split_part(name, '/', 1) = (select auth.uid())::text
       and exists (
-        select 1 from public.report_images i where i.image_url = objects.name
+        select 1 from public.report_images i where i.image_url = objects.name and i.storage_bucket = objects.bucket_id
       )
     )
   );
 create policy trashwatch_p1_server_object_insert on storage.objects as restrictive
-  for insert to public with check (bucket_id <> 'report-images');
+  for insert to public with check (bucket_id not in ('report-images', 'report-images-clean-p1'));
 create policy trashwatch_p1_server_object_update on storage.objects as restrictive
-  for update to public using (bucket_id <> 'report-images') with check (bucket_id <> 'report-images');
+  for update to public using (bucket_id not in ('report-images', 'report-images-clean-p1')) with check (bucket_id not in ('report-images', 'report-images-clean-p1'));
 create policy trashwatch_p1_server_object_delete on storage.objects as restrictive
-  for delete to public using (bucket_id <> 'report-images');
+  for delete to public using (bucket_id not in ('report-images', 'report-images-clean-p1'));
 
--- A service-role write still passes the object trigger below. Keep existing objects intact.
-lock table storage.objects in share row exclusive mode;
-do $$
-begin
-  if exists (select 1 from storage.objects o where o.bucket_id = 'report-images'
-             and o.name ~ '^[0-9a-f-]{36}/[1-9][0-9]{0,15}/photo[.]jpg$')
-     or exists (select 1 from public.report_images i
-                where split_part(i.image_url, '?', 1) ~
-                      '(^|/)[0-9a-f-]{36}/[1-9][0-9]{0,15}/photo[.]jpg$')
-  then raise exception 'P1: Der neue Fotopfad ist bereits belegt.';
-  end if;
-end;
-$$;
-update storage.buckets set file_size_limit = 1572864, allowed_mime_types = array['image/jpeg']
-where id = 'report-images';
+-- The clean bucket is new. A collision requires a different, previously unused ID.
+-- Legacy objects and bucket configuration are preserved.
+insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+values ('report-images-clean-p1', 'report-images-clean-p1', false, 1572864, array['image/jpeg']);
+
+create policy trashwatch_p1_clean_object_read on storage.objects
+  for select to authenticated using (bucket_id = 'report-images-clean-p1');
 
 -- The reported production ACL is already sufficient. Neither function is modified.
 do $$
@@ -154,7 +148,14 @@ create function p0_private.guard_report_object() returns trigger
 language plpgsql security definer set search_path = '' as $$
 declare parts text[];
 begin
-  if new.bucket_id = 'report-images' then
+  if new.bucket_id = 'report-images' or (tg_op = 'UPDATE' and old.bucket_id = 'report-images') then
+    raise insufficient_privilege using message = 'Der Altbestand ist schreibgeschützt.';
+  end if;
+  if tg_op = 'UPDATE' and old.bucket_id = 'report-images-clean-p1'
+     and (new.bucket_id is distinct from old.bucket_id or new.name is distinct from old.name) then
+    raise insufficient_privilege using message = 'Bereinigte Fotos können nicht verschoben werden.';
+  end if;
+  if new.bucket_id = 'report-images-clean-p1' then
     parts := regexp_match(new.name, '^([0-9a-f-]{36})/([1-9][0-9]{0,15})/photo[.]jpg$');
     if parts is null then
       raise insufficient_privilege using message = 'Ungültiger Fotopfad.';
@@ -229,12 +230,12 @@ declare object_name text := actor::text || '/' || target::text || '/photo.jpg';
 begin
   perform 1 from public.reports where id = target and user_id = actor and deleting_at is null for update;
   if not found then raise sqlstate 'PT404' using message = 'Meldung nicht verfügbar.'; end if;
-  if not exists (select 1 from storage.objects where bucket_id = 'report-images' and name = object_name)
+  if not exists (select 1 from storage.objects where bucket_id = 'report-images-clean-p1' and name = object_name)
   then raise sqlstate 'PT409' using message = 'Foto nicht verfügbar.'; end if;
   -- Serialize on the report, without requiring unique report_id or rewriting legacy photos.
-  if not exists (select 1 from public.report_images where report_id = target and image_url = object_name) then
-    insert into public.report_images (report_id, image_url, image_type)
-      values (target, object_name, 'before');
+  if not exists (select 1 from public.report_images where report_id = target and image_url = object_name and storage_bucket = 'report-images-clean-p1') then
+    insert into public.report_images (report_id, image_url, image_type, storage_bucket)
+      values (target, object_name, 'before', 'report-images-clean-p1');
   end if;
 end;
 $$;
@@ -260,14 +261,14 @@ begin
       and starts_with(i.image_url, actor::text || '/' || target::text || '/')
   ) or exists (
     select 1 from storage.objects o
-    where o.bucket_id = 'report-images'
+    where o.bucket_id in ('report-images', 'report-images-clean-p1')
       and starts_with(o.name, actor::text || '/' || target::text || '/')
       and (o.name !~ '^[0-9a-f-]{36}/[1-9][0-9]*/[a-zA-Z0-9_.-]+$'
            or split_part(o.name, '/', 3) in ('.', '..')
            or (
-             o.name <> actor::text || '/' || target::text || '/photo.jpg'
+             (o.bucket_id = 'report-images' or o.name <> actor::text || '/' || target::text || '/photo.jpg')
              and not exists (
-               select 1 from public.report_images i where i.report_id = target and i.image_url = o.name
+               select 1 from public.report_images i where i.report_id = target and i.image_url = o.name and i.storage_bucket = o.bucket_id
              )
            ))
   ) then
@@ -287,16 +288,16 @@ end;
 $$;
 
 create function public.p0_photo_paths(actor uuid, target bigint)
-returns table (object_name text) language plpgsql security definer set search_path = '' as $$
+returns table (bucket_id text, object_name text) language plpgsql security definer set search_path = '' as $$
 begin
   if not exists (
     select 1 from public.reports where id = target and user_id = actor and deleting_at is not null
   ) then return; end if;
   perform p0_private.assert_photo_paths(actor, target);
-  return query select o.name from storage.objects o
-    where o.bucket_id = 'report-images'
+  return query select o.bucket_id, o.name from storage.objects o
+    where o.bucket_id in ('report-images', 'report-images-clean-p1')
       and starts_with(o.name, actor::text || '/' || target::text || '/')
-    order by o.name limit 100;
+    order by o.name, o.bucket_id limit 100;
 end;
 $$;
 

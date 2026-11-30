@@ -1,6 +1,11 @@
 -- Read only. Check aggregate compatibility and capture grants before considering rollout.
 select id, public, file_size_limit, allowed_mime_types
-from storage.buckets where id = 'report-images';
+from storage.buckets where id in ('report-images','report-images-clean-p1')
+order by id;
+
+select exists (select 1 from storage.buckets where id = 'report-images-clean-p1') as clean_bucket_exists,
+       count(*) as existing_clean_bucket_objects
+from storage.objects where bucket_id = 'report-images-clean-p1';
 
 select case when p.grantee = 0 then 'PUBLIC' else pg_get_userbyid(p.grantee) end as grantee,
        p.privilege_type, p.is_grantable, pg_get_userbyid(p.grantor) as grantor

@@ -12,8 +12,14 @@ Deno.serve(localEndpoint(async (request) => {
   const bucket = admin.storage.from("report-images");
 
   async function finishDeletion(actor: string, id: string) {
-    const removed = await bucket.remove([actor + "/" + id + "/photo.jpg"]);
-    if (removed.error) throw new RequestError(503, "Fotolöschung wird erneut versucht.");
+    for (let batch = 0; batch < 10; batch++) {
+      const paths = await admin.rpc("p0_photo_paths", { actor, target: id });
+      check(paths.error);
+      const names = paths.data.map((row: { object_name: string }) => row.object_name);
+      if (!names.length) break;
+      const removed = await bucket.remove(names);
+      if (removed.error) throw new RequestError(503, "Fotolöschung wird erneut versucht.");
+    }
     check((await admin.rpc("p0_finish_delete", { actor, target: id })).error);
   }
 
@@ -42,9 +48,7 @@ Deno.serve(localEndpoint(async (request) => {
   }
 
   if (action === "delete") {
-    const marked = await admin.from("reports").update({ deleting_at: new Date().toISOString() })
-      .eq("id", id).eq("user_id", actor).is("deleting_at", null);
-    check(marked.error);
+    check((await admin.rpc("p0_begin_delete", { actor, target: id })).error);
     const queued = await admin.from("reports").select("id").eq("id", id)
       .eq("user_id", actor).not("deleting_at", "is", null).maybeSingle();
     check(queued.error);

@@ -1,0 +1,4 @@
+supabase/.temp/
+supabase/.branches/
+supabase/migrations/20261130010001_compat.sql
+supabase/functions/

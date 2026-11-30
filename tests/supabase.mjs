@@ -4,9 +4,12 @@ import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { validateP0Config } from "../p0-client.mjs";
 
+const profile = process.env.TRASHWATCH_TEST_PROFILE ?? "p0";
+if (!["p0", "p1"].includes(profile)) throw new Error("Unbekanntes lokales Testprofil.");
+
 test("Isolierter Supabase-Stack: Gäste, Dateien, Löschung und Tagesgrenzen", { timeout: 60000 }, async () => {
   const status = JSON.parse(execFileSync("supabase", ["status", "-o", "json"], {
-    cwd: new URL("../p0-local/", import.meta.url), stdio: ["ignore", "pipe", "ignore"],
+    cwd: new URL("../" + profile + "-local/", import.meta.url), stdio: ["ignore", "pipe", "ignore"],
   }));
   const { url, publicKey } = validateP0Config({ url: status.API_URL, publicKey: status.PUBLISHABLE_KEY || status.ANON_KEY });
   const service = status.SERVICE_ROLE_KEY;
@@ -50,6 +53,7 @@ test("Isolierter Supabase-Stack: Gäste, Dateien, Löschung und Tagesgrenzen", {
   assert.equal(bReport.status, 201);
   assert.equal(aReport.data[0].status, "submitted");
   assert.ok(aReport.data[0].report_number);
+  if (profile === "p1") assert.match(aReport.data[0].report_number, /^TW-\d{4}-\d{6,}$/);
   const aid = aReport.data[0].id, bid = bReport.data[0].id;
   const ids = g => request(reports + "?select=id&order=id", { token: g.token });
   assert.deepEqual((await ids(a)).data, [{ id: aid }]);
@@ -73,6 +77,9 @@ test("Isolierter Supabase-Stack: Gäste, Dateien, Löschung und Tagesgrenzen", {
   assert.ok([400, 403].includes((await request("/storage/v1/object/report-images/" + object(a, aid), {
     method: "POST", token: a.token, body: jpeg, contentType: "image/jpeg",
   })).status));
+  assert.ok((await request("/storage/v1/object/upload/sign/report-images/" + object(a, aid), {
+    method: "POST", token: a.token, body: {},
+  })).status >= 400);
   assert.equal((await media(a, "upload", aid, jpeg)).status, 200);
   assert.equal((await media(b, "upload", bid, jpeg)).status, 200);
   assert.equal((await media(a, "upload", aid, jpeg)).status, 200);
@@ -128,6 +135,9 @@ test("Isolierter Supabase-Stack: Gäste, Dateien, Löschung und Tagesgrenzen", {
   assert.ok((await sign({ token: service }, object(b, bid))).status >= 400);
 
   const geocode = point => request("/functions/v1/reverse-geocode", { method: "POST", token: b.token, body: point });
+  if (profile === "p1") assert.ok((await request("/rest/v1/rpc/consume_geocode_limit", {
+    method: "POST", token: b.token, body: { p_user: a.id },
+  })).status >= 400);
   assert.equal((await geocode({ lat: 91, lon: 11 })).status, 400);
   for (let i = 0; i < 10; i++) assert.equal((await geocode({ lat: 49.45, lon: 11.08 })).status, 200);
   assert.equal((await geocode({ lat: 49.45, lon: 11.08 })).status, 429);

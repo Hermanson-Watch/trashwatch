@@ -40,5 +40,6 @@ export async function authenticate(request: Request) {
 export function check(error: { code?: string } | null) {
   if (error?.code === "PT429") throw new RequestError(429, "Tageslimit erreicht. Bitte versuche es morgen erneut.");
   if (error?.code === "PT404") throw new RequestError(404, "Meldung nicht verfügbar.");
+  if (error?.code === "PT409") throw new RequestError(409, "Fotozuordnung oder Löschstatus muss geprüft werden.");
   if (error) throw new RequestError(503, "Vorgang konnte nicht abgeschlossen werden. Bitte erneut versuchen.");
 }

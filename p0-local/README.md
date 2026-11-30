@@ -54,6 +54,4 @@ Diese Branch-Fassung verbindet sich ausschließlich über Loopback. Der bisherig
 
 ## Stand der lokalen Abnahme
 
-- Bestanden: Chromium-Regression mit simulierten Supabase-Antworten, PostgreSQL-WASM mit zwei Gastrollen, tatsächliche serverseitige JPEG-Neukodierung und Deno-Tests für CORS und Anfragegröße.
-- Bestanden: Deno-Typprüfung beider Edge Functions, Browser-SDK-Build und npm-Abhängigkeitsprüfung.
-- Offen: `tests/supabase.mjs` gegen den vollständigen Stack. Der Docker-Dienst meldete beim Registrieren des PostgreSQL-Images aus Docker Hub `no space left on device`. Damit fehlen die integrierten Nachweise für Gastanmeldung, signierte Foto-Links sowie den Upload-Lösch-Konkurrenzfall über die echte Storage-API.
+Die zuletzt geprüften Funktionen und offenen Tests stehen im [Entwicklungsstand P0](ENTWICKLUNGSSTAND.md).

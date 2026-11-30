@@ -12,12 +12,20 @@ function localAdmin() {
   return createClient(url.href, key, { auth: { persistSession: false, autoRefreshToken: false } });
 }
 
-export function maintenanceAdmin(request: Request) {
-  const key = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
-  if (!key || request.headers.has("origin") || request.headers.get("authorization") !== "Bearer " + key) {
+export async function maintenanceAdmin(request: Request) {
+  const token = request.headers.get("authorization")?.match(/^Bearer (\S+)$/i)?.[1];
+  if (!token || request.headers.has("origin")) {
     throw new RequestError(401, "Wartungszugriff erforderlich.");
   }
-  return localAdmin();
+  const admin = localAdmin();
+  if (token !== Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")) {
+    // Local CLI commands can generate distinct signatures for the same service role.
+    const { data, error } = await admin.auth.getClaims(token);
+    if (error || data?.claims.role !== "service_role") {
+      throw new RequestError(401, "Wartungszugriff erforderlich.");
+    }
+  }
+  return admin;
 }
 
 export async function authenticate(request: Request) {

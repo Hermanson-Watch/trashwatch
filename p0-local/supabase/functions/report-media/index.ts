@@ -8,7 +8,7 @@ Deno.serve(localEndpoint(async (request) => {
   const action = params.get("action");
   const maintenance = action === "sweep";
   const session = maintenance ? null : await authenticate(request);
-  const admin = session?.admin ?? maintenanceAdmin(request);
+  const admin = session?.admin ?? await maintenanceAdmin(request);
   const bucket = admin.storage.from("report-images");
 
   async function finishDeletion(actor: string, id: string) {

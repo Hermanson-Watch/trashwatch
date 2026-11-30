@@ -66,7 +66,7 @@ test("Lokaler Browser akzeptiert ausschließlich die lokale API", () => {
   assert.equal(validateP0Config({url:"http://localhost:54321",publicKey:"test"}).url, "http://localhost:54321");
 });
 
-test("Chromium: deutscher Meldeablauf, EXIF, Löschung und schmale Ansicht", { timeout: 30000 }, async () => {
+test("Chromium: deutscher Meldeablauf, EXIF, Löschung und schmale Ansicht", { timeout: 30000 }, async t => {
   const server = createServer(async (request, response) => {
     const path = new URL(request.url, "http://localhost").pathname;
     if (path === "/p0-config.json") {
@@ -74,10 +74,10 @@ test("Chromium: deutscher Meldeablauf, EXIF, Löschung und schmale Ansicht", { t
       response.end(JSON.stringify({ url: "http://127.0.0.1:54321", publicKey: "synthetic-key" }));
     } else if (path === "/p0-sdk.mjs") {
       response.setHeader("Content-Type", "text/javascript"); response.end(sdk);
-    } else if (["/", "/p0-client.mjs", "/p0-photo.mjs", "/trashwatch.css"].includes(path)) {
-      const isHtml = path === "/";
+    } else if (["/", "/p0-client.mjs", "/p0-photo.mjs", "/trashwatch.css", "/trashwatch-vorschau.html"].includes(path)) {
+      const isHtml = path === "/" || path.endsWith(".html");
       response.setHeader("Content-Type", isHtml ? "text/html; charset=utf-8" : path.endsWith(".css") ? "text/css" : "text/javascript");
-      response.end(await readFile(new URL(isHtml ? "index.html" : path.slice(1), root)));
+      response.end(await readFile(new URL(path === "/" ? "index.html" : path.slice(1), root)));
     } else { response.writeHead(404).end(); }
   });
   await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
@@ -99,8 +99,10 @@ test("Chromium: deutscher Meldeablauf, EXIF, Löschung und schmale Ansicht", { t
     await new Promise((resolve, reject) => { websocket.onopen = resolve; websocket.onerror = reject; });
     let id = 0;
     const pending = new Map();
+    const networkUrls = [];
     websocket.onmessage = ({ data }) => {
       const result = JSON.parse(data);
+      if (result.method === "Network.requestWillBeSent") networkUrls.push(result.params.request.url);
       pending.get(result.id)?.(result);
       pending.delete(result.id);
     };
@@ -116,21 +118,27 @@ test("Chromium: deutscher Meldeablauf, EXIF, Löschung und schmale Ansicht", { t
     await send("Emulation.setDeviceMetricsOverride", { width: 320, height: 850, mobile: true, deviceScaleFactor: 2 });
     await send("Page.navigate", { url: "http://127.0.0.1:" + server.address().port + "/" });
     for (let i = 0; i < 60; i++) {
-      if (await evaluate('document.querySelector("#msg")?.textContent.startsWith("Bereit")')) break;
+      if (await evaluate('document.querySelector("#msg")?.textContent === ""')) break;
       await delay(70);
     }
+    assert.equal(await evaluate('document.querySelector("#homeTitle").textContent'), "Deine Umwelt. Dein Einsatz.");
+    assert.equal(await evaluate('getComputedStyle(document.querySelector(".main-nav")).position'), "fixed");
+    await evaluate('document.querySelector("#startReport").click(); true');
     const layout = await evaluate(`(() => {
       const view = document.querySelector(".report-layout");
       const nav = document.querySelector("#navMeld");
       return {
         sheets: document.styleSheets.length,
         columns: getComputedStyle(view).gridTemplateColumns.split(" ").length,
-        navHeight: nav.getBoundingClientRect().height
+        navHeight: nav.getBoundingClientRect().height,
+        actionsTouchNav: Math.abs(document.querySelector("#wizardActions").getBoundingClientRect().bottom -
+          document.querySelector(".main-nav").getBoundingClientRect().top) <= 1
       };
     })()`);
     assert.equal(layout.sheets, 1);
     assert.equal(layout.columns, 1);
     assert.ok(layout.navHeight >= 44);
+    assert.equal(layout.actionsTouchNav, true);
     for (const width of [390, 768, 1280]) {
       await send("Emulation.setDeviceMetricsOverride", { width, height:900, mobile:width < 900, deviceScaleFactor:1 });
       assert.equal(await evaluate("document.documentElement.scrollWidth <= innerWidth"), true, "Seitlicher Überlauf bei " + width);
@@ -153,9 +161,9 @@ test("Chromium: deutscher Meldeablauf, EXIF, Löschung und schmale Ansicht", { t
       const mineFocus = document.activeElement.id;
       get("navMeld").click();
       const reportFocus = document.activeElement.id;
-      document.querySelector("#categories button").click();
       get("form").requestSubmit();
-      const validation = get("msg").textContent;
+      const validation = get("stepError").textContent;
+      const cannotSkip = get("progress").value === 1 && testCalls.length === 0;
       Object.defineProperty(navigator, "geolocation", { value: { getCurrentPosition: cb => cb({coords:{latitude:49.45,longitude:11.08}}) } });
       get("gps").click();
       const link = get("mapLink").href;
@@ -168,17 +176,39 @@ test("Chromium: deutscher Meldeablauf, EXIF, Löschung und schmale Ansicht", { t
       get("placeType").value = "park";
       get("placeType").dispatchEvent(new Event("change"));
       const route = get("routing").textContent;
+      get("stepNext").click();
+      get("stepNext").click();
+      const categoryRequired = get("progress").value === 2 && get("stepError").textContent.includes("Müllart");
+      document.querySelector("#categories button").click();
+      get("amount").selectedIndex = 1;
+      get("stepNext").click();
+      get("danger").click();
+      get("description").value = "Synthetische Beschreibung";
+      get("stepBack").click();
+      const retainedCategory = get("category").value === "Wilder Müll" && get("amount").selectedIndex === 1;
+      get("stepNext").click();
+      get("navInfo").click();
+      const infoShown = !get("infoView").hidden && get("infoView").textContent.includes("TrashWatch verfolgt Müll – keine Menschen.");
+      get("navMeld").click();
+      const retainedDescription = get("progress").value === 3 && get("danger").checked && get("description").value === "Synthetische Beschreibung";
+      get("stepNext").click();
       const transfer = new DataTransfer();
       const bytes = Uint8Array.from(atob(${JSON.stringify(input.trim())}), c=>c.charCodeAt(0));
       transfer.items.add(new File([bytes], "synthetisch.jpg", {type:"image/jpeg"}));
       get("photo").files = transfer.files;
       get("photo").dispatchEvent(new Event("change"));
-      const preview = !get("preview").hidden && get("preview").src.startsWith("blob:");
+      get("stepBack").click();
+      get("stepNext").click();
+      const preview = !get("preview").hidden && get("preview").src.startsWith("blob:") && get("photo").files.length === 1;
+      get("stepNext").click();
+      const review = get("progress").value === 5 && get("review").textContent.includes("Teststraße") &&
+        get("review").textContent.includes("Synthetische Beschreibung") && !!get("review").querySelector(".danger-note");
       get("form").requestSubmit();
       await wait(() => !get("success").hidden);
       const number = get("number").textContent;
       get("navMine").click();
       await wait(() => !!get("reportList").querySelector("button"));
+      const dangerCard = !!get("reportList").querySelector(".report-danger .danger-note");
       await wait(() => !!get("reportList").querySelector("[aria-label]"));
       get("reportList").querySelector("[aria-label]").click();
       await wait(() => get("photoDialog").open);
@@ -187,14 +217,18 @@ test("Chromium: deutscher Meldeablauf, EXIF, Löschung und schmale Ansicht", { t
       window.confirm = () => true;
       get("reportList").querySelector("button").click();
       await wait(() => get("mineMsg").textContent.startsWith("Noch keine"));
-      return {initial,logo,fits,mineFocus,reportFocus,validation,link,manualClearedGps,route,preview,number,calls:testCalls};
+      return {initial,logo,fits,mineFocus,reportFocus,validation,cannotSkip,link,manualClearedGps,route,review,infoShown,
+        categoryRequired,retainedCategory,retainedDescription,preview,number,dangerCard,calls:testCalls};
     })()`);
-    assert.match(state.initial, /^Bereit/);
+    assert.equal(state.initial, "");
     assert.equal(state.logo, true);
     assert.equal(state.fits, true);
     assert.equal(state.mineFocus, "mineTitle");
     assert.equal(state.reportFocus, "meldTitle");
     assert.match(state.validation, /Fundort/);
+    for (const key of ["cannotSkip", "review", "infoShown", "categoryRequired", "retainedCategory", "retainedDescription", "dangerCard"]) {
+      assert.equal(state[key], true, key);
+    }
     assert.match(state.link, /49\.45/);
     assert.match(state.route, /SÖR/);
     assert.equal(state.manualClearedGps, true);
@@ -204,6 +238,56 @@ test("Chromium: deutscher Meldeablauf, EXIF, Löschung und schmale Ansicht", { t
     assert.equal(state.calls[2].fields.latitude, 49.45);
     assert.equal("suggested_authority" in state.calls[2].fields, false);
     assert.deepEqual(state.calls[3], { action: "upload", type: "image/jpeg", jpeg: true, exif: false });
+
+    await send("Network.enable");
+    let offlineUrl = new URL("trashwatch-vorschau.html", root).href;
+    const offlineNavigation = await send("Page.navigate", { url:offlineUrl });
+    if (offlineNavigation.result?.errorText === "net::ERR_BLOCKED_BY_ADMINISTRATOR") {
+      t.diagnostic("Verwaltetes Chromium sperrt file://. Dieselbe eigenständige Datei wird über Loopback getestet.");
+      offlineUrl = "http://127.0.0.1:" + server.address().port + "/trashwatch-vorschau.html";
+      const fallback = await send("Page.navigate", { url:offlineUrl });
+      assert.ok(!fallback.result?.errorText, fallback.result?.errorText);
+    } else {
+      assert.ok(!offlineNavigation.result?.errorText, offlineNavigation.result?.errorText);
+    }
+    for (let attempt = 0; attempt < 60; attempt++) {
+      if (await evaluate('location.href === ' + JSON.stringify(offlineUrl) + ' && document.querySelector("#previewHint")?.hidden === false')) break;
+      await delay(50);
+    }
+    assert.equal(await evaluate("location.href"), offlineUrl);
+    const offline = await evaluate(`(async () => {
+      const get = id => document.getElementById(id);
+      const wait = async predicate => {
+        for (let i = 0; i < 80 && !predicate(); i++) await new Promise(resolve => setTimeout(resolve, 25));
+        if (!predicate()) throw Error("Vorschauzustand nicht erreicht");
+      };
+      get("openNature").click();
+      const nature = !get("natureView").hidden && get("natureView").textContent.includes("Geplant");
+      get("natureBack").click();
+      get("startReport").click();
+      get("gps").click();
+      get("reverse").click();
+      await wait(() => get("address").value.includes("Beispielweg"));
+      const noExternalMap = get("mapLink").hidden && !get("mapLink").hasAttribute("href");
+      get("stepNext").click();
+      document.querySelector("#categories button").click();
+      get("stepNext").click();
+      get("danger").click();
+      get("stepNext").click();
+      const syntheticPhotoOnly = get("photo").hidden && !document.querySelector('label[for="photo"]');
+      get("demoPhoto").click();
+      await wait(() => !get("preview").hidden);
+      get("stepNext").click();
+      get("send").click();
+      await wait(() => !get("success").hidden);
+      get("navMine").click();
+      await wait(() => !!get("reportList").querySelector("img"));
+      const listed = get("reportList").textContent.includes("DEMO-1") &&
+        get("reportList").querySelector("img").src.startsWith("blob:");
+      return { nature, noExternalMap, syntheticPhotoOnly, listed };
+    })()`);
+    assert.deepEqual(offline, { nature:true, noExternalMap:true, syntheticPhotoOnly:true, listed:true });
+    assert.equal(networkUrls.filter(url => /^https?:/.test(url) && url !== offlineUrl).length, 0, "Offline-Vorschau darf keine Netzwerkanfragen senden.");
   } finally {
     websocket?.close();
     if (browser.pid && browser.exitCode === null) {

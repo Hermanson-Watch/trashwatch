@@ -1,0 +1,794 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<!-- Eigenständige Demo · erzeugt mit node scripts/build-preview.mjs -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src blob: data:; connect-src 'none'; form-action 'none'; base-uri 'none'">
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#174c36">
+<title>TrashWatch · Interaktive Vorschau</title>
+<style>
+:root {
+  color-scheme: light dark;
+  --forest: #123d2c;
+  --accent: #256649;
+  --accent-light: #b6df9f;
+  --canvas: #f3f5ef;
+  --surface: #fff;
+  --ink: #202b28;
+  --muted: #50625a;
+  --line: #d6ded5;
+  --soft: #edf3ea;
+  --focus: #28684b;
+  --radius: 16px;
+  font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --forest: #143c2d;
+    --accent: #a8db9a;
+    --canvas: #121c17;
+    --surface: #1b2821;
+    --ink: #edf4ea;
+    --muted: #b7c8bc;
+    --line: #3c5144;
+    --soft: #26372d;
+    --focus: #a8db9a;
+  }
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body { margin: 0; background: var(--canvas); color: var(--ink); line-height: 1.55; }
+h1, h2, h3, p { margin: 0; }
+small, .muted { color: var(--muted); }
+small { display: block; font-size: .875rem; }
+a { color: var(--accent); text-underline-offset: .2em; }
+:focus-visible { outline: 3px solid var(--focus); outline-offset: 3px; }
+svg.icon {
+  width: 22px;
+  height: 22px;
+  flex: none;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.65;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.icon-library { position: absolute; width: 0; height: 0; overflow: hidden; }
+.site-header { background: var(--forest); color: #fff; }
+.topbar, main, footer {
+  width: min(100% - 32px, 1120px);
+  margin-inline: auto;
+}
+.topbar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 24px;
+  min-height: 86px;
+  padding-block: 12px;
+}
+.brand { display: flex; gap: 12px; align-items: center; }
+.brand-logo { width: 39px; height: 46px; flex: none; }
+.brand h1 { font-size: 1.32rem; letter-spacing: -.045em; line-height: 1.2; }
+.brand small { color: #cfdfd3; font-size: .78rem; }
+nav { display: flex; gap: 6px; align-items: stretch; }
+nav button { color: #fff; border-color: transparent; background: transparent; width: auto; font-size: .875rem; white-space: nowrap; }
+nav button[aria-current="page"] { background: #dfefd5; color: #153d2b; }
+nav small { color: inherit; font-size: .7rem; }
+nav :focus-visible { outline-color: #c6edae; }
+nav button:not([aria-current="page"]):hover:not(:disabled) { background: #265440; }
+
+main { padding-block: clamp(22px, 5vw, 60px); }
+.report-layout { display: grid; grid-template-columns: minmax(0, .86fr) minmax(0, 1.45fr); gap: clamp(22px, 4vw, 52px); align-items: start; }
+.intro {
+  padding: clamp(22px, 4vw, 42px);
+  border-radius: 24px;
+  background: radial-gradient(ellipse at 100% 0%, #27664a, transparent 65%), var(--forest);
+  color: #fff;
+  animation: appear 220ms ease-out;
+}
+.intro h2 { font-size: clamp(2.05rem, 4.2vw, 4rem); line-height: 1.06; letter-spacing: -.06em; }
+.intro p { margin-top: 10px; color: #ecf6e8; }
+.intro small { margin-top: 22px; padding-top: 16px; border-top: 1px solid #79a289; color: #cfdfd3; }
+#form, .workspace-panel {
+  min-width: 0;
+  border: 1px solid var(--line);
+  border-radius: 24px;
+  background: var(--surface);
+  padding: clamp(16px, 3.5vw, 34px);
+  box-shadow: 0 12px 32px #223c2712;
+}
+.workspace-panel { max-width: 780px; margin-inline: auto; }
+.workspace-panel h2 { font-size: clamp(1.6rem, 4vw, 2.45rem); letter-spacing: -.045em; }
+.workspace-panel > small, .workspace-panel > button { margin-top: 12px; }
+fieldset { border: 0; min-width: 0; padding: 0 0 24px; margin: 0 0 24px; border-bottom: 1px solid var(--line); }
+legend { font-weight: 750; font-size: 1.18rem; margin-bottom: 14px; padding: 0; }
+legend small { display: inline; font-weight: 500; }
+label { display: block; font-weight: 650; margin: 12px 0 5px; }
+input:not([type="checkbox"]), select, textarea, button {
+  font: inherit;
+  width: 100%;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  min-height: 46px;
+  background: var(--surface);
+  color: var(--ink);
+  padding: 10px 12px;
+}
+input:not([type="checkbox"]), select, textarea { font-size: 1rem; }
+button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  cursor: pointer;
+  font-weight: 650;
+  transition: background-color 150ms ease, border-color 150ms ease;
+}
+button:disabled { opacity: .55; cursor: default; }
+button.primary { min-height: 52px; border-color: transparent; background: #256649; color: #fff; }
+button.primary:hover:not(:disabled) { background: #1a5138; }
+button.secondary { background: var(--soft); }
+button.secondary:hover:not(:disabled) { border-color: var(--accent); }
+button .icon { width: 18px; height: 18px; }
+textarea { min-height: 100px; resize: vertical; }
+.field-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.field-grid > div { min-width: 0; }
+.location-actions { display: grid; gap: 8px; margin-bottom: 10px; }
+.location-actions > p, .location-actions > small { color: var(--muted); font-size: .875rem; }
+.location-actions a { margin: 4px 0; }
+.categories { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+.categories button {
+  min-height: 76px;
+  flex-direction: column;
+  padding: 8px 3px;
+  font-size: .78rem;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+.categories button .icon { width: 23px; height: 23px; color: var(--accent); }
+.categories button:hover { border-color: var(--accent); }
+.categories button[aria-pressed="true"] { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); background: var(--soft); }
+.photo { padding: 16px; background: var(--soft); border: 1px dashed var(--line); border-radius: var(--radius); }
+.photo label, .photo-label { display: flex; align-items: center; gap: 8px; margin: 0; }
+.photo input { margin-top: 10px; }
+input::file-selector-button { font: inherit; font-size: .875rem; padding: 4px 8px; }
+#preview { display: block; max-width: 100%; max-height: 260px; border-radius: 12px; margin-top: 12px; }
+.danger { display: flex; align-items: center; gap: 10px; padding: 10px; border: 1px solid var(--line); border-radius: 12px; min-height: 46px; }
+.danger input { width: 20px; height: 20px; accent-color: var(--accent); flex: none; }
+.report, #success {
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--soft);
+  padding: 14px;
+  margin-top: 14px;
+  overflow-wrap: anywhere;
+}
+#routing p, .report p, .report h3 { margin-block: 4px; }
+.report img { width: 100%; max-height: 240px; object-fit: contain; border-radius: 10px; cursor: zoom-in; }
+.report button { margin-top: 10px; }
+.report .state { font-weight: 700; color: var(--accent); }
+.maplink { display: block; margin: 8px 0; font-weight: 600; }
+#msg, #mineMsg, #reverseStatus { white-space: pre-wrap; overflow-wrap: anywhere; font-size: .9rem; }
+#msg:not(:empty), #mineMsg:not(:empty) { margin-top: 10px; }
+#success strong { display: block; font-size: 1.3rem; }
+#success .icon { color: var(--accent); }
+footer { padding: 14px 0 26px; border-top: 1px solid var(--line); color: var(--muted); font-size: .85rem; }
+dialog {
+  max-width: min(95vw, 900px);
+  max-height: 95dvh;
+  color: var(--ink);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  padding: 12px;
+}
+dialog img { display: block; max-width: 85vw; max-height: 75dvh; object-fit: contain; margin-top: 10px; }
+dialog::backdrop { background: #000b; }
+@keyframes appear { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+@media (max-width: 760px) {
+  .topbar { flex-wrap: wrap; gap: 8px; min-height: 0; }
+  .topbar nav { width: 100%; }
+  nav button { flex: 1; min-width: 0; white-space: normal; padding-inline: 4px; font-size: .8rem; }
+  .report-layout { grid-template-columns: minmax(0, 1fr); gap: 16px; }
+  .intro small { margin-top: 14px; padding-top: 10px; }
+}
+@media (max-width: 470px) {
+  .field-grid { grid-template-columns: 1fr; gap: 0; }
+  .categories { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  nav button .icon { display: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .intro { animation: none; }
+  button { transition: none; }
+}
+
+.home-layout { display: grid; grid-template-columns: minmax(0, 1.7fr) minmax(0, 1fr); gap: clamp(16px, 4vw, 40px); align-items: start; }
+.home-intro { max-width: none; }
+.home-intro h2 { max-width: 12ch; }
+.home-intro .home-action { margin-top: 24px; min-height: 58px; background: #dfefd5; color: #153d2b; }
+.home-intro .home-action:hover:not(:disabled) { background: #c9e5bd; }
+.home-intro .home-action:focus-visible { outline-color: #c6edae; }
+.home-action .icon { width: 24px; height: 24px; }
+.nature-entry { width: 100%; margin: 0; }
+.nature-entry > .icon { color: var(--accent); }
+.workspace-panel p + p { margin-top: 10px; }
+
+.wizard-progress { margin-bottom: 18px; }
+.wizard-progress label { margin: 0 0 6px; color: var(--accent); font-size: .875rem; }
+.wizard-progress progress { display: block; width: 100%; height: 8px; accent-color: var(--accent); }
+#form fieldset { margin-bottom: 16px; padding-bottom: 16px; }
+#form legend { scroll-margin-top: 16px; }
+.wizard-actions { background: var(--surface); padding-block: 10px 0; }
+.wizard-buttons { display: flex; gap: 8px; }
+#stepBack { flex: 1; }
+#stepNext, #send { flex: 2; min-height: 52px; }
+.form-error:not(:empty) { margin-bottom: 8px; }
+.form-error, .danger-note { color: #8a331f; font-weight: 650; }
+.danger:has(input:checked), .report-danger { border-color: #b55d45; background: #fff0e8; }
+@media (prefers-color-scheme: dark) {
+  .form-error, .danger-note { color: #ffc1af; }
+  .danger:has(input:checked), .report-danger { border-color: #cf806a; background: #38251f; }
+}
+.review { margin: 0; border: 1px solid var(--line); border-radius: var(--radius); padding: 12px; }
+.review dt { color: var(--muted); font-size: .85rem; }
+.review dd { margin: 0 0 10px; font-weight: 650; overflow-wrap: anywhere; }
+.review dd:last-child { margin-bottom: 0; }
+.categories button { min-height: 82px; }
+.categories button .icon { width: 30px; height: 30px; }
+.photo button, #success button { margin-top: 10px; }
+[role="status"]:empty { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); margin: 0; padding: 0; }
+#status:empty { display: none; }
+
+@media (max-width: 760px) {
+  :root { --bottom-nav: calc(64px + env(safe-area-inset-bottom, 0px)); }
+  html { scroll-padding-bottom: calc(var(--bottom-nav) + 138px); }
+  body { padding-bottom: var(--bottom-nav); }
+  .site-header { padding-top: env(safe-area-inset-top, 0px); }
+  .topbar, main, footer {
+    width: auto;
+    margin-inline-start: max(16px, env(safe-area-inset-left, 0px));
+    margin-inline-end: max(16px, env(safe-area-inset-right, 0px));
+  }
+  .home-layout { grid-template-columns: minmax(0, 1fr); }
+  .report-layout .intro { padding: 14px 16px; border-radius: var(--radius); }
+  .report-layout .intro h2 { font-size: 1.4rem; letter-spacing: -.035em; }
+  .report-layout .intro p { display: none; }
+  .report-layout .intro small { margin-top: 4px; padding-top: 0; border: 0; font-size: .8rem; }
+  .topbar { padding-block: 12px; }
+  .main-nav {
+    position: fixed;
+    z-index: 5;
+    inset: auto 0 0;
+    height: var(--bottom-nav);
+    padding: 5px max(8px, env(safe-area-inset-right, 0px)) calc(5px + env(safe-area-inset-bottom, 0px))
+      max(8px, env(safe-area-inset-left, 0px));
+    background: var(--forest);
+    box-shadow: 0 -3px 18px #12261833;
+  }
+  .main-nav button { flex-direction: column; gap: 1px; line-height: 1.4; min-height: 46px; }
+  .main-nav button .icon { display: block; width: 20px; height: 20px; }
+  #form:has(#wizardActions:not([hidden])) { padding-bottom: 120px; }
+  .wizard-actions {
+    position: fixed;
+    z-index: 4;
+    inset: auto 0 var(--bottom-nav);
+    border-top: 1px solid var(--line);
+    padding: 8px max(16px, env(safe-area-inset-right, 0px)) 8px max(16px, env(safe-area-inset-left, 0px));
+  }
+}
+</style>
+</head>
+<body>
+<svg class="icon-library" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+  <symbol id="icon-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v6m0-10h.01"/></symbol>
+  <symbol id="icon-add" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+  <symbol id="icon-list" viewBox="0 0 24 24"><path d="M9 6h11M9 12h11M9 18h11M4 6h.01M4 12h.01M4 18h.01"/></symbol>
+  <symbol id="icon-leaf" viewBox="0 0 24 24"><path d="M5 19c0-8 5-13 14-14 0 9-5 14-12 14m-2 1 8-8"/></symbol>
+  <symbol id="icon-target" viewBox="0 0 24 24"><circle cx="12" cy="12" r="6"/><circle cx="12" cy="12" r="2"/><path d="M12 2v4m0 12v4M2 12h4m12 0h4"/></symbol>
+  <symbol id="icon-camera" viewBox="0 0 24 24"><path d="M4 7h4l2-3h4l2 3h4v13H4z"/><circle cx="12" cy="13" r="3"/></symbol>
+  <symbol id="icon-check" viewBox="0 0 24 24"><path d="m4 12 5 5L20 6"/></symbol>
+  <symbol id="icon-trash" viewBox="0 0 24 24"><path d="M4 7h16M9 7V4h6v3m3 0-1 13H7L6 7m4 4v5m4-5v5"/></symbol>
+  <symbol id="icon-home" viewBox="0 0 24 24"><path d="m3 10 9-7 9 7m-2-1v11H5V9m5 11v-6h4v6"/></symbol>
+  <symbol id="icon-sofa" viewBox="0 0 24 24"><path d="M6 12V7h12v5m-14 0H3v6h18v-6h-3v3H6v-3zm1 6v3m14-3v3"/></symbol>
+  <symbol id="icon-plug" viewBox="0 0 24 24"><path d="M9 3v5m6-5v5M7 8h10v4a5 5 0 0 1-10 0zm5 9v4"/></symbol>
+  <symbol id="icon-build" viewBox="0 0 24 24"><path d="M3 5h18v14H3zm0 7h18M12 5v7m-5 0v7m10-7v7"/></symbol>
+  <symbol id="icon-bottle" viewBox="0 0 24 24"><path d="M10 3h4v5l3 3v8a2 2 0 0 1-2 2H9a2 2 0 0 1-2-2v-8l3-3zm-3 10h10"/></symbol>
+  <symbol id="icon-alert" viewBox="0 0 24 24"><path d="m12 3 10 17H2zm0 7v4m0 3h.01"/></symbol>
+  <symbol id="icon-box" viewBox="0 0 24 24"><path d="m3 7 9-4 9 4v10l-9 4-9-4zm0 0 9 4 9-4m-9 4v10"/></symbol>
+</svg>
+<header class="site-header">
+  <div class="topbar">
+    <div class="brand"><svg class="brand-logo" viewBox="0 0 64 76" aria-hidden="true"><path d="M32 73 C25 60 3 43 3 29 A29 29 0 1 1 61 29 C61 43 39 63 32 73Z" fill="#a5d6a7"/><path d="M19 40 Q10 15 47 12 Q52 43 19 40Z" fill="#174c36"/><path d="M15 48 L39 22" stroke="#a5d6a7" stroke-width="3" stroke-linecap="round"/></svg><div><h1>TrashWatch</h1><small>Gemeinsam gegen den Müll.</small></div></div>
+    <nav class="main-nav" aria-label="Hauptnavigation">
+      <button id="navHome" type="button" aria-current="page"><svg class="icon" aria-hidden="true"><use href="#icon-home"/></svg>Start</button>
+      <button id="navMeld" type="button"><svg class="icon" aria-hidden="true"><use href="#icon-add"/></svg>Melden</button>
+      <button id="navMine" type="button"><svg class="icon" aria-hidden="true"><use href="#icon-list"/></svg>Meldungen</button>
+      <button id="navInfo" type="button"><svg class="icon" aria-hidden="true"><use href="#icon-info"/></svg>Info</button>
+    </nav>
+  </div>
+</header>
+<main>
+  <section id="homeView" class="home-layout" aria-labelledby="homeTitle">
+    <div class="intro home-intro">
+      <h2 id="homeTitle" tabindex="-1">Deine Umwelt. Dein Einsatz.</h2>
+      <p>Melde wilden Müll am Fundort. Ein Foto kannst du freiwillig hinzufügen.</p>
+      <button id="startReport" class="primary home-action" type="button"><svg class="icon" aria-hidden="true"><use href="#icon-camera"/></svg>Jetzt Müll melden</button>
+      <small id="previewHint" hidden>Interaktive Vorschau mit Beispieldaten. Eingaben bleiben nur bis zum Schließen in dieser Seite.</small>
+    </div>
+    <div class="workspace-panel nature-entry">
+      <svg class="icon" aria-hidden="true"><use href="#icon-leaf"/></svg>
+      <h3>Naturmodus</h3>
+      <p class="muted">Geplant</p>
+      <button id="openNature" type="button" class="secondary">Naturmodus ansehen</button>
+    </div>
+  </section>
+  <div id="meldView" class="report-layout" hidden>
+    <section class="intro" aria-labelledby="meldTitle">
+      <h2 id="meldTitle" tabindex="-1">Wilden Müll melden</h2>
+      <p>Beschreibe den Fundort und wähle die Müllart. Ein Foto ist freiwillig.</p>
+      <small>Testbetrieb. Bitte verwende nur Testdaten und fotografiere keine Personen.</small>
+    </section>
+    <form id="form" novalidate>
+      <div id="wizardProgress" class="wizard-progress">
+        <label id="stepLabel" for="progress">Schritt 1 von 5</label>
+        <progress id="progress" max="5" value="1"></progress>
+      </div>
+      <fieldset data-step>
+        <legend tabindex="-1">Fundort</legend>
+        <div class="location-actions">
+          <button type="button" class="secondary" id="gps"><svg class="icon" aria-hidden="true"><use href="#icon-target"/></svg>Beispielstandort erfassen</button>
+          <p id="loc" role="status">Kein GPS-Standort erfasst</p>
+          <small>Prüfe, ob dein aktueller Standort dem Müllfundort entspricht.</small>
+          <button type="button" id="clearGps" hidden>GPS entfernen / Fundort korrigieren</button>
+          <a id="mapLink" class="maplink" hidden target="_blank" rel="noopener noreferrer">Karte öffnen · Koordinaten an OpenStreetMap senden</a>
+          <button type="button" class="secondary" id="reverse" hidden>Beispieladresse übernehmen</button>
+          <small id="reverseNotice" hidden>Die Vorschau verwendet eine synthetische Adresse.</small>
+          <p id="reverseStatus" role="status" hidden></p>
+        </div>
+        <label for="address">Adresse oder Fundort</label>
+        <input id="address" maxlength="350" placeholder="Straße, Ort oder Beschreibung">
+        <div class="field-grid">
+          <div><label for="city">Stadt / Gemeinde</label><input id="city" maxlength="120" placeholder="z. B. Nürnberg"></div>
+          <div><label for="placeType">Art des Fundortes</label><select id="placeType"><option value="">Bitte auswählen</option><option value="public">Straße / öffentliche Fläche</option><option value="park">Grünanlage / Spielplatz</option><option value="private">Privatgrundstück</option><option value="forest">Wald / Flur</option><option value="unknown">Unklar / Sonstiges</option></select></div>
+        </div>
+        <div id="routing" class="report" role="status"></div>
+      </fieldset>
+      <fieldset data-step hidden>
+        <legend tabindex="-1">Müllart und Menge</legend>
+        <div class="categories" id="categories"></div>
+        <label for="category">Ausgewählte Müllart</label>
+        <select id="category" required><option value="">Bitte auswählen</option><option>Wilder Müll</option><option>Hausmüll</option><option>Sperrmüll</option><option>Elektroschrott</option><option>Bauschutt</option><option>Plastik</option><option>Gefahrstoffe</option><option>Sonstiges</option></select>
+        <label for="amount">Müllmenge</label>
+        <select id="amount"><option>Kleine Menge</option><option>Mehrere Müllsäcke</option><option>Große Ablagerung</option></select>
+      </fieldset>
+      <fieldset data-step hidden>
+        <legend tabindex="-1">Gefahren und Beschreibung</legend>
+        <label class="danger"><input type="checkbox" id="danger">Gefahr für Mensch oder Umwelt</label>
+        <label for="description">Beschreibung (optional)</label>
+        <textarea id="description" maxlength="1000" placeholder="Was hast du entdeckt?"></textarea>
+      </fieldset>
+      <fieldset data-step hidden>
+        <legend tabindex="-1">Foto <small>freiwillig</small></legend>
+        <div class="photo">
+          <p class="photo-label"><svg class="icon" aria-hidden="true"><use href="#icon-camera"/></svg>Beispielfoto</p>
+          <small>Synthetisches Beispielfoto</small>
+          <input id="photo" hidden type="file" accept="image/jpeg,image/png,image/webp">
+          <button id="demoPhoto" type="button" class="secondary" hidden>Beispielfoto hinzufügen</button>
+          <button id="removePhoto" type="button" class="secondary" hidden>Foto entfernen</button>
+          <img id="preview" hidden alt="Fotovorschau">
+        </div>
+      </fieldset>
+      <fieldset data-step hidden>
+        <legend tabindex="-1">Überprüfen und absenden</legend>
+        <dl id="review" class="review"></dl>
+      </fieldset>
+      <div id="wizardActions" class="wizard-actions">
+        <p id="stepError" class="form-error" role="status"></p>
+        <div class="wizard-buttons">
+          <button id="stepBack" type="button" class="secondary" hidden>Zurück</button>
+          <button id="stepNext" type="button" class="primary">Weiter</button>
+          <button class="primary" id="send" disabled hidden>Testmeldung absenden</button>
+        </div>
+        <p id="msg" role="status">Verbindung wird vorbereitet …</p>
+      </div>
+      <section id="success" role="status" hidden>
+        <svg class="icon" aria-hidden="true"><use href="#icon-check"/></svg>
+        <h3 id="successTitle" tabindex="-1">Meldung gespeichert</h3><small>Deine Meldungsnummer</small><strong id="number"></strong><span id="status"></span>
+        <button id="newReport" type="button" class="secondary">Weitere Meldung erfassen</button>
+      </section>
+    </form>
+  </div>
+  <section id="mineView" class="workspace-panel" hidden>
+    <h2 id="mineTitle" tabindex="-1">Meine Meldungen</h2>
+    <small>Gastmeldungen sind an diesen Browser gebunden. Beim Löschen der Browserdaten kann der Zugriff verloren gehen.</small>
+    <button id="refresh" class="secondary" type="button">Aktualisieren</button>
+    <p id="mineMsg" role="status"></p>
+    <div id="reportList"></div>
+    <button id="more" type="button" hidden>Weitere Meldungen laden</button>
+  </section>
+  <section id="infoView" class="workspace-panel" hidden>
+    <h2 id="infoTitle" tabindex="-1">Datenschutz</h2>
+    <p><strong>TrashWatch verfolgt Müll – keine Menschen.</strong></p>
+    <p>GPS wird nur auf Anforderung für den Fundort erfasst. Du kannst den Ort auch von Hand eingeben.</p>
+    <p>Kartenansicht und Adresssuche werden separat gestartet. Bitte fotografiere keine Personen oder Kennzeichen.</p>
+    <p>Meldungen und Fotos sind deiner Gastsitzung zugeordnet. Unter „Meldungen“ kannst du sie ansehen und löschen.</p>
+  </section>
+  <section id="natureView" class="workspace-panel" hidden>
+    <h2 id="natureTitle" tabindex="-1">Naturmodus</h2>
+    <p class="muted">Geplant</p>
+    <button id="natureBack" class="secondary" type="button">Zurück zur Startseite</button>
+  </section>
+</main>
+<footer>TrashWatch verfolgt Müll – keine Menschen.</footer>
+<dialog id="photoDialog" aria-label="Meldungsfoto">
+  <button type="button" id="closePhoto">Schließen</button><img id="largePhoto" alt="Vergrößertes Meldungsfoto">
+</dialog>
+<script>
+(async () => {
+const INPUT_TYPES = new Set(["image/jpeg", "image/png", "image/webp"]);
+const MAX_PHOTO_BYTES = 1572864;
+
+function photoInputAllowed(file) {
+  return INPUT_TYPES.has(file.type) && file.size > 0 && file.size <= 10485760;
+}
+
+async function preparePhoto(file) {
+  if (!photoInputAllowed(file)) throw new Error("Bitte JPG, PNG oder WebP bis 10 MB auswählen.");
+  let bitmap;
+  try {
+    bitmap = await createImageBitmap(file, { imageOrientation: "from-image" });
+  } catch {
+    throw new Error("Das Foto konnte nicht gelesen werden.");
+  }
+  try {
+    const scale = Math.min(1, 1600 / Math.max(bitmap.width, bitmap.height));
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.max(1, Math.round(bitmap.width * scale));
+    canvas.height = Math.max(1, Math.round(bitmap.height * scale));
+    const context = canvas.getContext("2d", { alpha: false });
+    context.fillStyle = "#fff";
+    context.fillRect(0, 0, canvas.width, canvas.height);
+    context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+    for (const quality of [0.82, 0.68, 0.5]) {
+      const blob = await new Promise(resolve => canvas.toBlob(resolve, "image/jpeg", quality));
+      if (blob?.type === "image/jpeg" && blob.size <= MAX_PHOTO_BYTES) return blob;
+    }
+    throw new Error("Das Foto konnte nicht ausreichend verkleinert werden.");
+  } finally {
+    bitmap.close();
+  }
+}
+
+const previewMode = true;
+let p0Config;
+const $ = id => document.getElementById(id);
+let client, coords=null, pending=null, previewUrl, gpsToken=0, busy=false;
+const msg=t=>$("msg").textContent=t;
+
+const icons = ["trash", "home", "sofa", "plug", "build", "bottle", "alert", "box"];
+const category = $("category");
+const sync = () => document.querySelectorAll("#categories button").forEach(button => {
+  button.setAttribute("aria-pressed", String(button.dataset.value === category.value));
+});
+const svgNamespace = "http://www.w3.org/2000/svg";
+Array.from(category.options).slice(1).forEach((option, index) => {
+  const button = document.createElement("button");
+  button.type = "button";
+  button.dataset.value = option.value;
+  button.setAttribute("aria-pressed", "false");
+  const icon = document.createElementNS(svgNamespace, "svg");
+  icon.classList.add("icon");
+  icon.setAttribute("aria-hidden", "true");
+  const use = document.createElementNS(svgNamespace, "use");
+  use.setAttribute("href", "#icon-" + icons[index]);
+  icon.append(use);
+  button.append(icon, document.createTextNode(option.text));
+  button.onclick = () => { category.value = option.value; sync(); };
+  $("categories").append(button);
+});
+category.onchange = sync;
+function lockFields(lock) {
+  steps.slice(0, 4).forEach(field => field.disabled = lock);
+  syncWizard();
+}
+$("photo").onchange = () => {
+  if (previewUrl) URL.revokeObjectURL(previewUrl);
+  const file = $("photo").files[0];
+  previewUrl = file ? URL.createObjectURL(file) : null;
+  $("preview").hidden = !previewUrl;
+  $("removePhoto").hidden = !previewUrl;
+  if (previewUrl) $("preview").src = previewUrl;
+  else $("preview").removeAttribute("src");
+};
+$("removePhoto").onclick = () => {
+  $("photo").value = "";
+  $("photo").onchange();
+};
+function mapUrl(lat,lon){return "https://www.openstreetmap.org/?mlat="+encodeURIComponent(lat)+"&mlon="+encodeURIComponent(lon)+"#map=18/"+encodeURIComponent(lat)+"/"+encodeURIComponent(lon)}
+const routes={public:["ASN – Abfallwirtschaftsbetrieb Stadt Nürnberg","https://www.nuernberg.de/internet/abfallwirtschaft/wilder_muell.html"],park:["SÖR – Servicebetrieb Öffentlicher Raum","https://www.nuernberg.de/internet/abfallwirtschaft/wilder_muell.html"],private:["Umweltamt Nürnberg","https://www.nuernberg.de/internet/umweltamt/umwelttelefon.html"],forest:["Umweltamt Nürnberg","https://www.nuernberg.de/internet/umweltamt/wildeabfallablagerung.html"]};
+function routing(){const city=$("city").value.trim();const type=$("placeType").value;return {city,type,route:/^(nürnberg|nuernberg|nurnberg)$/i.test(city)?routes[type]||null:null}}
+function refreshRouting(){const {city,type,route}=routing();const box=$("routing");box.replaceChildren();line(box,"strong","Vorgeschlagene Meldestelle");line(box,"p",route?route[0]:!city?"Bitte Stadt bestätigen.":!/^(nürnberg|nuernberg|nurnberg)$/i.test(city)?"Diese Gemeinde wird noch nicht unterstützt.":"Bitte Fundortart auswählen oder Zuständigkeit manuell prüfen.");if(route&&!previewMode){const a=line(box,"a","Offizielle Informationen / Kontakt","maplink");a.href=route[1];a.target="_blank";a.rel="noopener noreferrer"}line(box,"small","Nur Vorschlag. Keine automatische Behördenweiterleitung.")}
+$("city").oninput=refreshRouting;$("placeType").onchange=refreshRouting;$("address").oninput=()=>{
+  ++gpsToken;
+  if(coords){
+    coords=null;
+    updateGps();
+    $("loc").textContent="GPS entfernt. Die eingegebene Adresse wird als Fundort verwendet.";
+  }
+  $("city").value="";
+  refreshRouting();
+};refreshRouting();
+let reverseToken=0;
+function updateGps(){ ++reverseToken;$("reverse").hidden=!coords;$("reverseNotice").hidden=!coords;$("reverseStatus").hidden=!coords;$("reverse").disabled=false;$("reverseStatus").textContent=""; $("clearGps").hidden=!coords;$("mapLink").hidden=!coords||previewMode;if(coords&&!previewMode)$("mapLink").href=mapUrl(coords.latitude,coords.longitude);else $("mapLink").removeAttribute("href"); if(step===4&&!completed)updateReview(); }
+$("reverse").onclick=async()=>{if(!coords||busy)return;const token=++reverseToken;const oldAddress=$("address").value;$("reverse").disabled=true;$("reverseStatus").textContent="Adresse wird gesucht …";try{if(!client)throw new Error("Verbindung noch nicht verfügbar.");let {data:sessionData,error:sessionError}=await client.auth.getSession();if(sessionError)throw sessionError;if(!sessionData.session){const login=await client.auth.signInAnonymously();if(login.error)throw login.error;sessionData=login.data}if(token!==reverseToken||busy)return;const {data,error}=await client.functions.invoke("reverse-geocode",{body:{lat:coords.latitude,lon:coords.longitude},headers:{Authorization:"Bearer "+sessionData.session.access_token}});if(error){let detail;try{detail=(await error.context.json()).error}catch{}throw new Error(detail||error.message)}if(token!==reverseToken||busy)return;const address=data?.address;if(!address)throw new Error("Keine Adresse gefunden.");if($("address").value!==oldAddress){$("reverseStatus").textContent="Adresse wurde manuell geändert. Bitte erneut suchen.";return}$("address").value=address;$("city").value=/(?:^|,)\s*904\d{2}\s+Nürnberg\s*(?:,|$)/i.test(address)?"Nürnberg":"";refreshRouting();if(step===4&&!completed)updateReview();$("reverseStatus").textContent="Adresse übernommen. Bitte Fundort prüfen."}catch(e){if(token===reverseToken)$("reverseStatus").textContent="Adresssuche fehlgeschlagen. Bitte manuell eingeben. "+e.message}finally{if(token===reverseToken)$("reverse").disabled=false}};
+$("clearGps").onclick=()=>{++gpsToken;coords=null;updateGps();$("loc").textContent="GPS entfernt. Bitte Fundort manuell eingeben oder GPS erneut erfassen.";$("address").focus()};
+$("closePhoto").onclick=()=>$("photoDialog").close();$("photoDialog").addEventListener("close",()=>$("largePhoto").removeAttribute("src"));
+function enlargePhoto(url){$("largePhoto").src=url;$("photoDialog").showModal()}
+$("gps").onclick=()=>{const token=++gpsToken;coords=null;updateGps();$("loc").textContent="Standort wird gesucht …";locate(p=>{if(token!==gpsToken)return;coords=p.coords;updateGps();$("loc").textContent="GPS: "+coords.latitude.toFixed(5)+", "+coords.longitude.toFixed(5)},e=>{if(token!==gpsToken)return;$("loc").textContent=({1:"Standortfreigabe verweigert.",2:"Standort nicht verfügbar.",3:"GPS-Suche dauerte zu lange."}[e.code]||"GPS nicht verfügbar.")+" Bitte erneut versuchen oder Adresse eingeben."},{timeout:20000,enableHighAccuracy:true})};
+// The offline page uses only in-memory synthetic records.
+const demoActor = "demo-gast";
+const demoSession = { user: { id: demoActor }, access_token: "demo" };
+const demoRecords = new Map();
+const demoPhotos = new Map();
+let demoId = 0;
+
+const locate = success => success({ coords:{ latitude:49.45, longitude:11.08 } });
+
+function connect() {
+  $("previewHint").hidden = false;
+  $("photo").hidden = true;
+  $("demoPhoto").hidden = false;
+  $("demoPhoto").onclick = () => {
+    const canvas = document.createElement("canvas");
+    canvas.width = 640;
+    canvas.height = 360;
+    const ctx = canvas.getContext("2d");
+    ctx.fillStyle = "#cce0c5";
+    ctx.fillRect(0, 0, 640, 360);
+    ctx.fillStyle = "#809b75";
+    ctx.fillRect(0, 210, 640, 150);
+    ctx.fillStyle = "#253d34";
+    ctx.beginPath();
+    ctx.ellipse(300, 246, 57, 64, -.15, 0, 2 * Math.PI);
+    ctx.ellipse(351, 261, 35, 41, .3, 0, 2 * Math.PI);
+    ctx.fill();
+    ctx.fillRect(290, 168, 19, 22);
+    ctx.fillStyle = "#fff";
+    ctx.font = "20px system-ui";
+    ctx.fillText("Synthetisches Beispielfoto", 20, 336);
+    canvas.toBlob(blob => {
+      if (!blob) return;
+      const transfer = new DataTransfer();
+      transfer.items.add(new File([blob], "beispielfoto.jpg", { type:"image/jpeg" }));
+      $("photo").files = transfer.files;
+      $("photo").onchange();
+    }, "image/jpeg");
+  };
+  return {
+    auth: { getSession: async () => ({ data:{ session:demoSession } }) },
+    functions: { invoke: async () => ({ data:{ address:"Beispielweg, 90402 Nürnberg" } }) },
+    storage: { from: () => ({
+      createSignedUrl: async path => ({ data:{ signedUrl:demoPhotos.get(Number(path.split("/")[1])) } }),
+    }) },
+    from(table) {
+      return {
+        insert(fields) {
+          const id = ++demoId;
+          const saved = { ...fields, id, report_number:"DEMO-" + id, status:"submitted" };
+          demoRecords.set(id, saved);
+          return { select: () => ({ single: async () => ({ data:saved }) }) };
+        },
+        select: () => ({ eq: (_column, id) => table === "reports"
+          ? { order: () => ({ range: async (from, to) => ({
+            data:[...demoRecords.values()].reverse().slice(from, to + 1),
+          }) }) }
+          : Promise.resolve({ data:demoPhotos.has(id) ? [{
+            image_url:demoActor + "/" + id + "/photo.jpg", storage_bucket:"report-images-clean-p1",
+          }] : [] }),
+        }),
+      };
+    },
+  };
+}
+
+function reportMedia(_client, _config, action, id, body) {
+  if (action === "upload") demoPhotos.set(id, URL.createObjectURL(body));
+  if (action === "delete") {
+    const url = demoPhotos.get(id);
+    if (url) URL.revokeObjectURL(url);
+    demoPhotos.delete(id);
+    demoRecords.delete(id);
+  }
+}
+
+$("form").onsubmit=async e=>{
+e.preventDefault();
+if(busy||completed)return;
+if(step < steps.length - 1){ advance(); return; }
+if(!client)return;
+if(!pending){
+  for(const index of [0,1,3]){
+    const error = stepProblem(index);
+    if(error){showStep(index);$("stepError").textContent=error;return;}
+  }
+}
+++reverseToken;$("reverse").disabled=false;$("success").hidden=true;
+const file=$("photo").files[0];
+busy=true;$("send").disabled=true;++gpsToken;lockFields(true);
+try{msg("Gastanmeldung wird vorbereitet …");let {data,error}=await client.auth.getSession();if(error)throw error;if(!data.session){({data,error}=await client.auth.signInAnonymously());if(error)throw error}const user=data.session.user;
+if(!pending){
+const photo=file?await preparePhoto(file):null;
+msg("Meldung wird gespeichert …");
+const report={user_id:user.id,latitude:coords?.latitude??null,longitude:coords?.longitude??null,address:$("address").value,category:category.value,amount:$("amount").value,danger:$("danger").checked,description:$("description").value,municipality:routing().city||null,place_type:routing().type||null};
+const result=await client.from("reports").insert(report).select("id,report_number,status").single();if(result.error)throw result.error;pending={id:result.data.id,number:result.data.report_number,status:result.data.status,file:photo,user:user.id}}
+if(pending.user!==user.id)throw new Error("Gastsitzung wurde geändert.");
+if(pending.file){msg("Foto wird gespeichert …");await reportMedia(client,p0Config,"upload",pending.id,pending.file)}
+$("number").textContent=pending.number||("ID: "+pending.id);$("status").textContent=pending.status ? "Status: " + statusLabel(pending.status) : "";$("success").hidden=false;completed=true;msg("");pending=null;$("form").reset();sync();refreshRouting();coords=null;updateGps();if(previewUrl){URL.revokeObjectURL(previewUrl);previewUrl=null}$("preview").removeAttribute("src");$("preview").hidden=true;$("removePhoto").hidden=true;$("loc").textContent="Kein GPS-Standort erfasst";$("successTitle").focus();
+}catch(e){msg((pending?"Meldung gespeichert. Foto noch nicht vollständig übertragen. Erneut absenden versucht den Foto-Schritt erneut.\n":"")+"Fehler: "+e.message)}finally{busy=false;lockFields(Boolean(pending));$("send").textContent=pending?"Fotoübertragung erneut versuchen":"Testmeldung absenden"}
+};
+
+let listToken=0, offset=0;
+const statusLabel=v=>({submitted:"Eingegangen",in_progress:"In Bearbeitung",resolved:"Beseitigt",closed:"Abgeschlossen"}[v]||v||"Unbekannt");
+function line(parent,tag,value,cls){const el=document.createElement(tag);el.textContent=value;if(cls)el.className=cls;parent.append(el);return el}
+async function loadMine(append=false){
+ const token=++listToken;const list=$("reportList");const info=$("mineMsg");$("more").hidden=true;
+ if(!append){list.replaceChildren();offset=0}info.textContent="Meldungen werden geladen …";$("refresh").disabled=true;
+ try{
+ if(!client)throw new Error("Verbindung noch nicht verfügbar.");
+ const {data:sessionData,error:sessionError}=await client.auth.getSession();if(sessionError)throw sessionError;
+ if(token!==listToken)return;
+ if(!sessionData.session){info.textContent="Noch keine Meldungen in diesem Browser vorhanden.";return}
+ const uid=sessionData.session.user.id;
+ if(!append){try{await reportMedia(client,p0Config,"resume")}catch{ /* Erneut beim nächsten Laden versuchen. */ }}
+ if(token!==listToken)return;
+ const {data:reports,error}=await client.from("reports").select("id,report_number,status,created_at,address,latitude,longitude,category,amount,description,danger,municipality,place_type,suggested_authority").eq("user_id",uid).order("id",{ascending:false}).range(offset,offset+19);if(error)throw error;
+ if(token!==listToken)return;
+ for(const r of reports){
+ const card=document.createElement("article");card.className=r.danger?"report report-danger":"report";
+ line(card,"small",r.report_number||"ID: "+r.id,"muted");line(card,"h3",r.category||"Müllmeldung");if(r.status)line(card,"p",statusLabel(r.status),"state");
+ line(card,"p",r.address||((r.latitude!=null&&r.longitude!=null)?"GPS: "+Number(r.latitude).toFixed(5)+", "+Number(r.longitude).toFixed(5):"Fundort nicht angegeben"));
+ if(!previewMode&&r.latitude!=null&&r.longitude!=null){const a=line(card,"a","Fundort auf Karte öffnen (extern)","maplink");a.href=mapUrl(r.latitude,r.longitude);a.target="_blank";a.rel="noopener noreferrer";}
+ if(r.amount)line(card,"p",r.amount);if(r.created_at)line(card,"small",new Date(r.created_at).toLocaleString("de-DE"),"muted");if(r.description)line(card,"p",r.description);if(r.danger)line(card,"p","Gefahr gemeldet","danger-note");
+ if(r.municipality)line(card,"p","Gemeinde: "+r.municipality);if(r.suggested_authority)line(card,"p","Vorgeschlagene Meldestelle: "+r.suggested_authority);list.append(card);
+ const remove=line(card,"button","Meldung löschen","secondary");
+ remove.type="button";
+ remove.onclick=async()=>{
+   if(!window.confirm("Diese Meldung und zugehörige Fotos endgültig löschen?"))return;
+   remove.disabled=true;
+   try{
+     await reportMedia(client,p0Config,"delete",r.id);
+     if(token===listToken)await loadMine();
+   }catch(e){
+     if(token===listToken){
+       info.textContent="Löschung konnte noch nicht abgeschlossen werden. Bitte erneut versuchen. "+e.message;
+       remove.disabled=false;
+     }
+   }
+ };
+ try{const {data:images,error:ie}=await client.from("report_images").select("image_url,image_type,storage_bucket").eq("report_id",r.id);if(ie)throw ie;
+ for(const image of images){if(token!==listToken)return;if(!image.image_url?.startsWith(uid+"/"+r.id+"/"))continue;const photoBucket=image.storage_bucket;if(!["report-images","report-images-clean-p1"].includes(photoBucket))continue;const {data:signed,error:se}=await client.storage.from(photoBucket).createSignedUrl(image.image_url,300);if(se)throw se;if(token!==listToken)return;const img=document.createElement("img");img.src=signed.signedUrl;img.alt="Foto zur Müllmeldung";img.loading="lazy";img.referrerPolicy="no-referrer";const zoom=document.createElement("button");zoom.type="button";zoom.setAttribute("aria-label","Meldungsfoto vergrößern");zoom.append(img);zoom.onclick=async()=>{const {data:fresh,error}=await client.storage.from(photoBucket).createSignedUrl(image.image_url,300);if(error){info.textContent="Foto konnte nicht geöffnet werden.";return}enlargePhoto(fresh.signedUrl)};card.append(zoom)}
+ }catch(e){if(token!==listToken)return;line(card,"small","Foto konnte nicht geladen werden.","muted")}
+ }
+ if(token!==listToken)return;offset+=reports.length;info.textContent=offset?offset+" Meldung(en) angezeigt":"Noch keine Meldungen in diesem Browser vorhanden.";$("more").hidden=reports.length<20;
+ }catch(e){if(token===listToken)info.textContent="Meldungen konnten nicht geladen werden: "+e.message}finally{if(token===listToken)$("refresh").disabled=false}
+}
+const steps = [...document.querySelectorAll("[data-step]")];
+let step = 0, completed = false;
+
+function stepProblem(index) {
+  if (index === 0 && !coords && !$("address").value.trim()) return "Bitte einen Fundort eingeben oder GPS erfassen.";
+  if (index === 1 && !category.value) return "Bitte eine Müllart auswählen.";
+  const file = $("photo").files[0];
+  if (index === 3 && file && !photoInputAllowed(file)) return "Bitte JPG, PNG oder WebP bis 10 MB auswählen.";
+  return "";
+}
+
+function updateReview() {
+  const review = $("review");
+  review.replaceChildren();
+  review.classList.toggle("report-danger", $("danger").checked);
+  const location = $("address").value.trim() || (coords && "GPS: " + coords.latitude.toFixed(5) + ", " + coords.longitude.toFixed(5));
+  const { city, route } = routing();
+  const place = $("placeType");
+  const facts = [
+    ["Fundort", location], ["GPS", coords && $("address").value.trim() && coords.latitude.toFixed(5) + ", " + coords.longitude.toFixed(5)], ["Stadt / Gemeinde", city], ["Art des Fundortes", place.value && place.selectedOptions[0].text],
+    ["Vorgeschlagene Meldestelle", route?.[0]], ["Müllart", category.value], ["Menge", $("amount").value],
+    ["Gefahr", $("danger").checked && "Gefahr für Mensch oder Umwelt"], ["Beschreibung", $("description").value.trim()],
+    ["Foto", $("photo").files[0] ? "Foto hinzugefügt" : "Kein Foto"],
+  ];
+  for (const [label, value] of facts) {
+    if (!value) continue;
+    line(review, "dt", label);
+    line(review, "dd", value, label === "Gefahr" ? "danger-note" : undefined);
+  }
+}
+
+function syncWizard() {
+  steps.forEach((field, index) => { field.hidden = completed || index !== step; });
+  $("wizardProgress").hidden = completed;
+  $("wizardActions").hidden = completed;
+  $("stepLabel").textContent = "Schritt " + (step + 1) + " von " + steps.length;
+  $("progress").value = step + 1;
+  const final = step === steps.length - 1;
+  $("stepBack").hidden = step === 0;
+  $("stepBack").disabled = busy || Boolean(pending);
+  $("stepNext").hidden = final;
+  $("stepNext").disabled = busy;
+  $("send").hidden = !final;
+  $("send").disabled = busy || !client;
+  if (final && !completed) updateReview();
+}
+
+function showStep(index) {
+  step = index;
+  $("stepError").textContent = "";
+  syncWizard();
+  const heading = steps[step].querySelector("legend");
+  heading.focus({ preventScroll:true });
+  heading.scrollIntoView({ block:"start" });
+}
+
+function advance() {
+  if (busy || completed || step >= steps.length - 1) return;
+  const error = stepProblem(step);
+  if (error) { $("stepError").textContent = error; return; }
+  showStep(step + 1);
+}
+
+$("stepNext").onclick = advance;
+$("stepBack").onclick = () => { if (!busy && !pending && step > 0) showStep(step - 1); };
+$("form").oninput = () => {
+  if ($("stepError").textContent && !stepProblem(step)) $("stepError").textContent = "";
+};
+$("newReport").onclick = () => {
+  completed = false;
+  $("success").hidden = true;
+  showStep(0);
+};
+
+const views = {
+  home: ["homeView", "homeTitle", "navHome"],
+  meld: ["meldView", "meldTitle", "navMeld"],
+  mine: ["mineView", "mineTitle", "navMine"],
+  info: ["infoView", "infoTitle", "navInfo"],
+  nature: ["natureView", "natureTitle", null],
+};
+function showView(view) {
+  if (busy) return;
+  for (const [key, [panel, , nav]] of Object.entries(views)) {
+    $(panel).hidden = key !== view;
+    if (nav) {
+      if (key === view) $(nav).setAttribute("aria-current", "page");
+      else $(nav).removeAttribute("aria-current");
+    }
+  }
+  if (view === "mine") loadMine();
+  else { ++listToken; $("reportList").replaceChildren(); }
+  if (view === "meld") syncWizard();
+  window.scrollTo(0, 0);
+  $(views[view][1]).focus({ preventScroll:true });
+}
+for (const [name, [, , nav]] of Object.entries(views)) {
+  if (nav) $(nav).onclick = () => showView(name);
+}
+$("startReport").onclick = () => showView("meld");
+$("openNature").onclick = () => showView("nature");
+$("natureBack").onclick = () => showView("home");
+$("refresh").onclick = () => loadMine();
+$("more").onclick = () => loadMine(true);
+
+syncWizard();
+try {
+  client = await connect();
+  msg("");
+  if (!$("mineView").hidden) loadMine();
+} catch {
+  msg("Lokale Testumgebung konnte nicht geladen werden.");
+}
+syncWizard();
+})();
+</script>
+</body>
+</html>

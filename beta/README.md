@@ -63,7 +63,7 @@ TRASHWATCH_BETA_STACK=/tmp/trashwatch-beta deno test --allow-env --allow-read be
 TRASHWATCH_BETA_STACK=/tmp/trashwatch-beta node --test beta/integration.test.mjs
 ```
 
-Die Deno-Prüfung verwendete den echten Edge- und SDK-Code mit synthetischen HTTP-Antworten. Die SQL-Prüfung lief in einem isolierten PostgreSQL-basierten PGlite-Profil. Der Start des vollständigen lokalen Supabase-Stacks scheiterte beim PostgreSQL-Image an Registry-Drosselung und fehlendem Docker-Speicherplatz. Der vorbereitete End-to-End-Test ist daher vor der Freigabe offen.
+Die Deno-Prüfung verwendete den echten Edge- und SDK-Code mit synthetischen HTTP-Antworten. Die SQL-Prüfung lief in einem isolierten PostgreSQL-basierten PGlite-Profil. Der vollständige lokale Supabase-Stack konnte im Entwicklungscontainer wegen Registry- und Speichergrenzen nicht starten. Der spätere P3.4-Lauf auf einem isolierten kostenlosen GitHub-Runner bestand den End-to-End-Test. [P3.4-Freigabeanleitung](FREIGABE.md)
 
 Der letzte Befehl erfordert den frischen lokalen Supabase-Stack und laufende Funktionen ohne echten Geoapify-Schlüssel. Der Test legt ausschließlich synthetische Konten im lokalen Stack an. Die gehostete Beta, echte Geoapify-Aufrufe und reale Smartphone-Feldtests gehören zur späteren Freigabe.
 

@@ -353,6 +353,10 @@ dialog::backdrop { background: #000b; }
           <div><label for="city">Stadt / Gemeinde</label><input id="city" maxlength="120" placeholder="z. B. Nürnberg"></div>
           <div><label for="placeType">Art des Fundortes</label><select id="placeType"><option value="">Bitte auswählen</option><option value="public">Straße / öffentliche Fläche</option><option value="park">Grünanlage / Spielplatz</option><option value="private">Privatgrundstück</option><option value="forest">Wald / Flur</option><option value="unknown">Unklar / Sonstiges</option></select></div>
         </div>
+        <div class="field-grid">
+          <div><label for="postalCode">PLZ (optional)</label><input id="postalCode" inputmode="numeric" maxlength="5" autocomplete="off"></div>
+          <div><label for="district">Landkreis (optional)</label><input id="district" maxlength="120" placeholder="Bei kreisfreier Stadt leer lassen"></div>
+        </div>
         <div id="routing" class="report" role="status"></div>
       </fieldset>
       <fieldset data-step hidden>
@@ -366,6 +370,7 @@ dialog::backdrop { background: #000b; }
       <fieldset data-step hidden>
         <legend tabindex="-1">Gefahren und Beschreibung</legend>
         <label class="danger"><input type="checkbox" id="danger">Gefahr für Mensch oder Umwelt</label>
+        <p id="dangerAdvice" class="danger-note" role="status" hidden></p>
         <label for="description">Beschreibung (optional)</label>
         <textarea id="description" maxlength="1000" placeholder="Was hast du entdeckt?"></textarea>
       </fieldset>
@@ -460,6 +465,65 @@ async function preparePhoto(file) {
     bitmap.close();
   }
 }
+const municipalWaste = "https://www.nuernberg.de/internet/abfallwirtschaft/wilder_muell.html";
+const environment = "https://www.nuernberg.de/internet/umweltamt/umwelttelefon.html";
+const normalise = value => String(value ?? "").trim().toLowerCase().normalize("NFC").replace(/\s+/gu, " ");
+
+const nuremberg = {
+  municipalities: new Set(["nürnberg", "nuernberg", "nurnberg", "stadt nürnberg", "stadt nuernberg", "stadt nurnberg"]),
+  districts: new Set(["kreisfreie stadt", "kreisfreie stadt nürnberg", "kreisfreie stadt nuernberg", "kreisfreie stadt nurnberg"]),
+  postalCodes: new Set(("90402 90403 90408 90409 90411 90419 90425 90427 90429 90431 " +
+    "90439 90441 90443 90449 90451 90453 90455 90459 90461 90469 90471 90473 90475 90478 90480 90482 90489 90491").split(" ")),
+  byPlace: new Map([
+    ["public", { name: "ASN – Abfallwirtschaftsbetrieb Stadt Nürnberg", phone: "0911 231-5911", url: municipalWaste }],
+    ["park", { name: "SÖR – Servicebetrieb Öffentlicher Raum", phone: "0911 231-7637", url: municipalWaste }],
+    ["private", { name: "Umweltamt Nürnberg", phone: "0911 231-2304", url: environment }],
+    ["forest", { name: "Umweltamt Nürnberg", phone: "0911 231-2304", url: environment }],
+  ]),
+  hazardousWaste: { name: "Umwelttelefon des Umweltamts Nürnberg", phone: "0911 231-2304", url: environment },
+};
+const regions = [nuremberg];
+const emergencyNote = "Bei akuter Gefahr 112 anrufen. Abstand halten und den Abfall nicht berühren.";
+const emergencySource = "https://www.nuernberg.de/internet/feuerwehr/notruf.html";
+
+// Accept only an unambiguous locality segment such as “90402 Nürnberg”.
+function addressLocality(address) {
+  const segments = String(address ?? "").split(",");
+  const candidates = segments.map(segment => segment.trim().match(/^(\d{5})\s+([^\d]+)$/u)).filter(Boolean);
+  if (candidates.length > 1) return { ambiguous: true };
+  if (!candidates.length) return null;
+  const [, postalCode, municipality] = candidates[0];
+  return { postalCode, municipality };
+}
+
+function suggestAuthority({ municipality, postalCode, district, address, category, placeType, danger }) {
+  const hazardous = category === "Gefahrstoffe";
+  const safety = danger || hazardous ? { advisory: emergencyNote, advisoryUrl: emergencySource } : {};
+  const unclear = message => ({ authority: null, message, ...safety });
+  if (danger) return unclear("Zuständigkeit bei möglicher Gefahr bitte direkt klären.");
+
+  const city = normalise(municipality);
+  const region = regions.find(entry => entry.municipalities.has(city));
+  const addressPlace = addressLocality(address);
+  const post = normalise(postalCode);
+  const county = normalise(district);
+  if (!city) return unclear("Bitte Stadt oder Gemeinde prüfen und eintragen.");
+  if (!region) return unclear("Für diese Gemeinde ist noch keine Meldestelle hinterlegt.");
+  if ((post && !region.postalCodes.has(post)) ||
+      (addressPlace && (addressPlace.ambiguous || !region.municipalities.has(normalise(addressPlace.municipality)) ||
+        !region.postalCodes.has(addressPlace.postalCode) || (post && post !== addressPlace.postalCode))) ||
+      (county && !region.districts.has(county))) {
+    return unclear("Die Ortsangaben passen nicht eindeutig zur Stadt Nürnberg. Bitte Gemeinde, PLZ und Landkreis prüfen.");
+  }
+  const authority = region.byPlace.get(placeType);
+  if (!authority) return unclear("Bitte Fundortart auswählen oder Zuständigkeit vor Ort klären.");
+
+  if (hazardous) {
+    return { authority: region.hazardousWaste, message: "Anlaufstelle zur Klärung bei vermuteten Gefahrstoffen.",
+      ...safety };
+  }
+  return { authority, message: category ? "" : "Vorläufiger Vorschlag nach Fundort. Die Müllart kann ihn ändern." };
+}
 
 const previewMode = true;
 let p0Config;
@@ -485,10 +549,10 @@ Array.from(category.options).slice(1).forEach((option, index) => {
   use.setAttribute("href", "#icon-" + icons[index]);
   icon.append(use);
   button.append(icon, document.createTextNode(option.text));
-  button.onclick = () => { category.value = option.value; sync(); };
+  button.onclick = () => { category.value = option.value; sync(); refreshRouting(); };
   $("categories").append(button);
 });
-category.onchange = sync;
+category.onchange = () => { sync(); refreshRouting(); };
 function lockFields(lock) {
   steps.slice(0, 4).forEach(field => field.disabled = lock);
   syncWizard();
@@ -507,10 +571,47 @@ $("removePhoto").onclick = () => {
   $("photo").onchange();
 };
 function mapUrl(lat,lon){return "https://www.openstreetmap.org/?mlat="+encodeURIComponent(lat)+"&mlon="+encodeURIComponent(lon)+"#map=18/"+encodeURIComponent(lat)+"/"+encodeURIComponent(lon)}
-const routes={public:["ASN – Abfallwirtschaftsbetrieb Stadt Nürnberg","https://www.nuernberg.de/internet/abfallwirtschaft/wilder_muell.html"],park:["SÖR – Servicebetrieb Öffentlicher Raum","https://www.nuernberg.de/internet/abfallwirtschaft/wilder_muell.html"],private:["Umweltamt Nürnberg","https://www.nuernberg.de/internet/umweltamt/umwelttelefon.html"],forest:["Umweltamt Nürnberg","https://www.nuernberg.de/internet/umweltamt/wildeabfallablagerung.html"]};
-function routing(){const city=$("city").value.trim();const type=$("placeType").value;return {city,type,route:/^(nürnberg|nuernberg|nurnberg)$/i.test(city)?routes[type]||null:null}}
-function refreshRouting(){const {city,type,route}=routing();const box=$("routing");box.replaceChildren();line(box,"strong","Vorgeschlagene Meldestelle");line(box,"p",route?route[0]:!city?"Bitte Stadt bestätigen.":!/^(nürnberg|nuernberg|nurnberg)$/i.test(city)?"Diese Gemeinde wird noch nicht unterstützt.":"Bitte Fundortart auswählen oder Zuständigkeit manuell prüfen.");if(route&&!previewMode){const a=line(box,"a","Offizielle Informationen / Kontakt","maplink");a.href=route[1];a.target="_blank";a.rel="noopener noreferrer"}line(box,"small","Nur Vorschlag. Keine automatische Behördenweiterleitung.")}
-$("city").oninput=refreshRouting;$("placeType").onchange=refreshRouting;$("address").oninput=()=>{
+function routing() {
+  const city = $("city").value.trim();
+  const type = $("placeType").value;
+  return { city, type, ...suggestAuthority({
+    municipality: city, postalCode: $("postalCode").value, district: $("district").value,
+    address: $("address").value, category: category.value, placeType: type, danger: $("danger").checked,
+  }) };
+}
+
+function appendRouting(box, result) {
+  const { authority, message, advisory, advisoryUrl } = result;
+  if (authority) {
+    line(box, "p", authority.name);
+    line(box, "p", "Telefon " + authority.phone);
+  }
+  if (message) line(box, "p", message);
+  if (advisory) line(box, "p", advisory, "danger-note");
+  if (!previewMode && (authority || advisoryUrl)) {
+    const link = line(box, "a", authority ? "Offizielle Informationen / Kontakt" : "Offizielle Informationen zum Notruf", "maplink");
+    link.href = authority?.url || advisoryUrl;
+    link.target = "_blank";
+    link.rel = "noopener noreferrer";
+  }
+  line(box, "small", "Nur Vorschlag. Keine automatische Behördenweiterleitung.");
+}
+
+function refreshRouting() {
+  const box = $("routing");
+  box.replaceChildren();
+  line(box, "strong", "Vorgeschlagene Meldestelle");
+  const result = routing();
+  appendRouting(box, result);
+  const dangerAdvice = $("dangerAdvice");
+  dangerAdvice.textContent = result.advisory || "";
+  dangerAdvice.hidden = !result.advisory;
+}
+
+for (const id of ["city", "postalCode", "district"]) $(id).oninput = refreshRouting;
+$("placeType").onchange = refreshRouting;
+$("danger").onchange = refreshRouting;
+$("address").oninput = () => {
   ++gpsToken;
   if(coords){
     coords=null;
@@ -518,11 +619,13 @@ $("city").oninput=refreshRouting;$("placeType").onchange=refreshRouting;$("addre
     $("loc").textContent="GPS entfernt. Die eingegebene Adresse wird als Fundort verwendet.";
   }
   $("city").value="";
+  $("postalCode").value="";
+  $("district").value="";
   refreshRouting();
 };refreshRouting();
 let reverseToken=0;
 function updateGps(){ ++reverseToken;$("reverse").hidden=!coords;$("reverseNotice").hidden=!coords;$("reverseStatus").hidden=!coords;$("reverse").disabled=false;$("reverseStatus").textContent=""; $("clearGps").hidden=!coords;$("mapLink").hidden=!coords||previewMode;if(coords&&!previewMode)$("mapLink").href=mapUrl(coords.latitude,coords.longitude);else $("mapLink").removeAttribute("href"); if(step===4&&!completed)updateReview(); }
-$("reverse").onclick=async()=>{if(!coords||busy)return;const token=++reverseToken;const oldAddress=$("address").value;$("reverse").disabled=true;$("reverseStatus").textContent="Adresse wird gesucht …";try{if(!client)throw new Error("Verbindung noch nicht verfügbar.");let {data:sessionData,error:sessionError}=await client.auth.getSession();if(sessionError)throw sessionError;if(!sessionData.session){const login=await client.auth.signInAnonymously();if(login.error)throw login.error;sessionData=login.data}if(token!==reverseToken||busy)return;const {data,error}=await client.functions.invoke("reverse-geocode",{body:{lat:coords.latitude,lon:coords.longitude},headers:{Authorization:"Bearer "+sessionData.session.access_token}});if(error){let detail;try{detail=(await error.context.json()).error}catch{}throw new Error(detail||error.message)}if(token!==reverseToken||busy)return;const address=data?.address;if(!address)throw new Error("Keine Adresse gefunden.");if($("address").value!==oldAddress){$("reverseStatus").textContent="Adresse wurde manuell geändert. Bitte erneut suchen.";return}$("address").value=address;$("city").value=/(?:^|,)\s*904\d{2}\s+Nürnberg\s*(?:,|$)/i.test(address)?"Nürnberg":"";refreshRouting();if(step===4&&!completed)updateReview();$("reverseStatus").textContent="Adresse übernommen. Bitte Fundort prüfen."}catch(e){if(token===reverseToken)$("reverseStatus").textContent="Adresssuche fehlgeschlagen. Bitte manuell eingeben. "+e.message}finally{if(token===reverseToken)$("reverse").disabled=false}};
+$("reverse").onclick=async()=>{if(!coords||busy)return;const token=++reverseToken;const oldAddress=$("address").value;$("reverse").disabled=true;$("reverseStatus").textContent="Adresse wird gesucht …";try{if(!client)throw new Error("Verbindung noch nicht verfügbar.");let {data:sessionData,error:sessionError}=await client.auth.getSession();if(sessionError)throw sessionError;if(!sessionData.session){const login=await client.auth.signInAnonymously();if(login.error)throw login.error;sessionData=login.data}if(token!==reverseToken||busy)return;const {data,error}=await client.functions.invoke("reverse-geocode",{body:{lat:coords.latitude,lon:coords.longitude},headers:{Authorization:"Bearer "+sessionData.session.access_token}});if(error){let detail;try{detail=(await error.context.json()).error}catch{}throw new Error(detail||error.message)}if(token!==reverseToken||busy)return;const address=data?.address;if(!address)throw new Error("Keine Adresse gefunden.");if($("address").value!==oldAddress){$("reverseStatus").textContent="Adresse wurde manuell geändert. Bitte erneut suchen.";return}$("address").value=address;const locality=addressLocality(address);$("city").value=locality?.municipality||"";$("postalCode").value=locality?.postalCode||"";$("district").value="";refreshRouting();if(step===4&&!completed)updateReview();$("reverseStatus").textContent="Adresse übernommen. Bitte Fundort prüfen."}catch(e){if(token===reverseToken)$("reverseStatus").textContent="Adresssuche fehlgeschlagen. Bitte manuell eingeben. "+e.message}finally{if(token===reverseToken)$("reverse").disabled=false}};
 $("clearGps").onclick=()=>{++gpsToken;coords=null;updateGps();$("loc").textContent="GPS entfernt. Bitte Fundort manuell eingeben oder GPS erneut erfassen.";$("address").focus()};
 $("closePhoto").onclick=()=>$("photoDialog").close();$("photoDialog").addEventListener("close",()=>$("largePhoto").removeAttribute("src"));
 function enlargePhoto(url){$("largePhoto").src=url;$("photoDialog").showModal()}
@@ -651,7 +754,7 @@ async function loadMine(append=false){
  line(card,"p",r.address||((r.latitude!=null&&r.longitude!=null)?"GPS: "+Number(r.latitude).toFixed(5)+", "+Number(r.longitude).toFixed(5):"Fundort nicht angegeben"));
  if(!previewMode&&r.latitude!=null&&r.longitude!=null){const a=line(card,"a","Fundort auf Karte öffnen (extern)","maplink");a.href=mapUrl(r.latitude,r.longitude);a.target="_blank";a.rel="noopener noreferrer";}
  if(r.amount)line(card,"p",r.amount);if(r.created_at)line(card,"small",new Date(r.created_at).toLocaleString("de-DE"),"muted");if(r.description)line(card,"p",r.description);if(r.danger)line(card,"p","Gefahr gemeldet","danger-note");
- if(r.municipality)line(card,"p","Gemeinde: "+r.municipality);if(r.suggested_authority)line(card,"p","Vorgeschlagene Meldestelle: "+r.suggested_authority);list.append(card);
+ if(r.municipality)line(card,"p","Gemeinde: "+r.municipality);if(r.suggested_authority)line(card,"small","Gespeicherter Hinweis (ungeprüft): "+r.suggested_authority);list.append(card);
  const remove=line(card,"button","Meldung löschen","secondary");
  remove.type="button";
  remove.onclick=async()=>{
@@ -690,11 +793,11 @@ function updateReview() {
   review.replaceChildren();
   review.classList.toggle("report-danger", $("danger").checked);
   const location = $("address").value.trim() || (coords && "GPS: " + coords.latitude.toFixed(5) + ", " + coords.longitude.toFixed(5));
-  const { city, route } = routing();
+  const result = routing();
   const place = $("placeType");
   const facts = [
-    ["Fundort", location], ["GPS", coords && $("address").value.trim() && coords.latitude.toFixed(5) + ", " + coords.longitude.toFixed(5)], ["Stadt / Gemeinde", city], ["Art des Fundortes", place.value && place.selectedOptions[0].text],
-    ["Vorgeschlagene Meldestelle", route?.[0]], ["Müllart", category.value], ["Menge", $("amount").value],
+    ["Fundort", location], ["GPS", coords && $("address").value.trim() && coords.latitude.toFixed(5) + ", " + coords.longitude.toFixed(5)], ["Stadt / Gemeinde", result.city], ["PLZ", $("postalCode").value.trim()], ["Landkreis", $("district").value.trim()], ["Art des Fundortes", place.value && place.selectedOptions[0].text],
+    ["Müllart", category.value], ["Menge", $("amount").value],
     ["Gefahr", $("danger").checked && "Gefahr für Mensch oder Umwelt"], ["Beschreibung", $("description").value.trim()],
     ["Foto", $("photo").files[0] ? "Foto hinzugefügt" : "Kein Foto"],
   ];
@@ -703,6 +806,8 @@ function updateReview() {
     line(review, "dt", label);
     line(review, "dd", value, label === "Gefahr" ? "danger-note" : undefined);
   }
+  line(review, "dt", "Vorgeschlagene Meldestelle");
+  appendRouting(line(review, "dd", ""), result);
 }
 
 function syncWizard() {

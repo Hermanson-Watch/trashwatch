@@ -74,7 +74,7 @@ test("Chromium: deutscher Meldeablauf, EXIF, Löschung und schmale Ansicht", { t
       response.end(JSON.stringify({ url: "http://127.0.0.1:54321", publicKey: "synthetic-key" }));
     } else if (path === "/p0-sdk.mjs") {
       response.setHeader("Content-Type", "text/javascript"); response.end(sdk);
-    } else if (["/", "/p0-client.mjs", "/p0-photo.mjs", "/trashwatch.css", "/trashwatch-vorschau.html"].includes(path)) {
+    } else if (["/", "/p0-client.mjs", "/p0-photo.mjs", "/authority.mjs", "/trashwatch.css", "/trashwatch-vorschau.html"].includes(path)) {
       const isHtml = path === "/" || path.endsWith(".html");
       response.setHeader("Content-Type", isHtml ? "text/html; charset=utf-8" : path.endsWith(".css") ? "text/css" : "text/javascript");
       response.end(await readFile(new URL(path === "/" ? "index.html" : path.slice(1), root)));
@@ -176,6 +176,13 @@ test("Chromium: deutscher Meldeablauf, EXIF, Löschung und schmale Ansicht", { t
       get("placeType").value = "park";
       get("placeType").dispatchEvent(new Event("change"));
       const route = get("routing").textContent;
+      const contact = get("routing").querySelector("a")?.href;
+      const postalFilled = get("postalCode").value === "90402";
+      get("district").value = "Nürnberger Land";
+      get("district").dispatchEvent(new Event("input"));
+      const conflict = !get("routing").querySelector("a") && get("routing").textContent.includes("nicht eindeutig");
+      get("district").value = "";
+      get("district").dispatchEvent(new Event("input"));
       get("stepNext").click();
       get("stepNext").click();
       const categoryRequired = get("progress").value === 2 && get("stepError").textContent.includes("Müllart");
@@ -185,6 +192,7 @@ test("Chromium: deutscher Meldeablauf, EXIF, Löschung und schmale Ansicht", { t
       get("danger").click();
       get("description").value = "Synthetische Beschreibung";
       get("stepBack").click();
+      const dangerAdvice = get("dangerAdvice").textContent.includes("112");
       const retainedCategory = get("category").value === "Wilder Müll" && get("amount").selectedIndex === 1;
       get("stepNext").click();
       get("navInfo").click();
@@ -217,7 +225,7 @@ test("Chromium: deutscher Meldeablauf, EXIF, Löschung und schmale Ansicht", { t
       window.confirm = () => true;
       get("reportList").querySelector("button").click();
       await wait(() => get("mineMsg").textContent.startsWith("Noch keine"));
-      return {initial,logo,fits,mineFocus,reportFocus,validation,cannotSkip,link,manualClearedGps,route,review,infoShown,
+      return {initial,logo,fits,mineFocus,reportFocus,validation,cannotSkip,link,manualClearedGps,route,contact,postalFilled,conflict,dangerAdvice,review,infoShown,
         categoryRequired,retainedCategory,retainedDescription,preview,number,dangerCard,calls:testCalls};
     })()`);
     assert.equal(state.initial, "");
@@ -226,11 +234,12 @@ test("Chromium: deutscher Meldeablauf, EXIF, Löschung und schmale Ansicht", { t
     assert.equal(state.mineFocus, "mineTitle");
     assert.equal(state.reportFocus, "meldTitle");
     assert.match(state.validation, /Fundort/);
-    for (const key of ["cannotSkip", "review", "infoShown", "categoryRequired", "retainedCategory", "retainedDescription", "dangerCard"]) {
+    for (const key of ["cannotSkip", "review", "infoShown", "categoryRequired", "retainedCategory", "retainedDescription", "dangerCard", "postalFilled", "conflict", "dangerAdvice"]) {
       assert.equal(state[key], true, key);
     }
     assert.match(state.link, /49\.45/);
     assert.match(state.route, /SÖR/);
+    assert.equal(state.contact, "https://www.nuernberg.de/internet/abfallwirtschaft/wilder_muell.html");
     assert.equal(state.manualClearedGps, true);
     assert.equal(state.preview, true);
     assert.equal(state.number, "TEST-1");

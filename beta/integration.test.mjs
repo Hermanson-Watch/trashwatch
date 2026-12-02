@@ -43,7 +43,7 @@ test("Isolierter Beta-Stack: Auth, Meldung, EXIF, Privatheit und vollständiges 
     assert.match(id, /^[0-9a-f-]{36}$/);
     if (allowed) sql("insert into p0_private.beta_testers values ('" + id + "')");
     const login = await call("/auth/v1/token?grant_type=password", { method:"POST", body:credentials });
-    assert.equal(login.status, 200);
+    assert.equal(login.status, 200, "Password login: " + (login.data?.error_code || login.status));
     return { id, token:login.data.access_token };
   }
   const access = user => call("/rest/v1/rpc/beta_can_access", { method:"POST", token:user.token, body:{} });
@@ -96,6 +96,10 @@ test("Isolierter Beta-Stack: Auth, Meldung, EXIF, Privatheit und vollständiges 
   assert.equal((await media("read", b.token, otherId)).status, 200);
   assert.equal((await media("read", a.token, otherId)).status, 404);
   assert.deepEqual((await call("/rest/v1/report_images?select=report_id", {token:b.token})).data, [{report_id:otherId}]);
+  const storedObject = (user, reportId) => call("/storage/v1/object/authenticated/report-images/" +
+    user.id + "/" + reportId + "/photo.jpg", {token:service, headers:{apikey:service}});
+  assert.equal((await storedObject(a, id)).status, 200);
+  assert.equal((await storedObject(b, otherId)).status, 200);
   const direct = await call("/storage/v1/object/sign/report-images/" + a.id + "/" + id + "/photo.jpg",
     { method:"POST", token:a.token, body:{expiresIn:600} });
   assert.ok(direct.status >= 400);
@@ -113,6 +117,8 @@ test("Isolierter Beta-Stack: Auth, Meldung, EXIF, Privatheit und vollständiges 
   assert.equal((await media("read", b.token, otherId)).status, 200);
   assert.equal((await media("delete", b.token, otherId)).status, 200);
   assert.equal((await media("read", b.token, otherId)).status, 404);
+  assert.ok([400,404].includes((await storedObject(a, id)).status));
+  assert.ok([400,404].includes((await storedObject(b, otherId)).status));
   for (const table of ["reports", "report_images", "storage.objects"]) {
     assert.equal(sql("select count(*) from " + table), "0");
   }

@@ -16,7 +16,9 @@ enable_signup = false
 enable_anonymous_sign_ins = false
 
 [auth.email]
-enable_signup = false
+# The CLI maps this setting to GOTRUE_EXTERNAL_EMAIL_ENABLED.
+# Global auth.enable_signup above keeps self-registration disabled.
+enable_signup = true
 
 [storage]
 enabled = true

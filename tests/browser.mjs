@@ -69,6 +69,38 @@ test("Lokaler Browser akzeptiert ausschließlich die lokale API", () => {
 test("Chromium: deutscher Meldeablauf, EXIF, Löschung und schmale Ansicht", { timeout: 30000 }, async t => {
   const server = createServer(async (request, response) => {
     const path = new URL(request.url, "http://localhost").pathname;
+    const betaRoot = process.env.TRASHWATCH_BETA_STACK;
+    if (betaRoot && path === "/beta/beta-config.json") {
+      response.setHeader("Content-Type","application/json");
+      response.end(JSON.stringify({ url:"http://127.0.0.1:54321", publicKey:"sb_publishable_synthetic" }));
+      return;
+    }
+    if (betaRoot && path === "/beta/p0-sdk.mjs") {
+      response.setHeader("Content-Type","text/javascript");
+      response.end(`
+        let email = "";
+        export function createClient() {
+          return {
+            auth: {
+              getUser: async () => ({ data:{ user:email ? {id:"test-beta",is_anonymous:false} : null } }),
+              signInWithPassword: async credentials => { email = credentials.email; return {}; },
+              signOut: async () => { email = ""; return {}; },
+            },
+            rpc: async () => ({ data:email === "allowed@example.test" }),
+          };
+        }
+      `);
+      return;
+    }
+    if (betaRoot && /^\/beta\/[a-z0-9.-]+$/.test(path)) {
+      const file = path.slice("/beta/".length);
+      response.setHeader("Content-Type", file.endsWith(".html") ? "text/html; charset=utf-8"
+        : file.endsWith(".css") ? "text/css" : "text/javascript");
+      const content = await readFile(join(betaRoot, "web", file)).catch(() => null);
+      if (content) response.end(content);
+      else response.writeHead(404).end();
+      return;
+    }
     if (path === "/p0-config.json") {
       response.setHeader("Content-Type", "application/json");
       response.end(JSON.stringify({ url: "http://127.0.0.1:54321", publicKey: "synthetic-key" }));
@@ -350,6 +382,37 @@ test("Chromium: deutscher Meldeablauf, EXIF, Löschung und schmale Ansicht", { t
       assert.deepEqual(practical, Array(13).fill(true), "Praxisszenarien bei " + width + " CSS-Pixeln");
     }
     assert.equal(networkUrls.filter(url => /^https?:/.test(url) && url !== offlineUrl).length, 0, "Offline-Vorschau darf keine Netzwerkanfragen senden.");
+    if (process.env.TRASHWATCH_BETA_STACK) {
+      const betaUrl = "http://127.0.0.1:" + server.address().port + "/beta/index.html";
+      await send("Page.navigate", { url:betaUrl });
+      for (let attempt = 0; attempt < 60; attempt++) {
+        if (await evaluate('document.querySelector("#betaSubmit")?.disabled === false')) break;
+        await delay(50);
+      }
+      const result = await evaluate(`(async () => {
+        const get = id => document.getElementById(id);
+        const initial = get("betaShell").hidden && !get("betaGate").hidden;
+        const login = async email => {
+          get("betaEmail").value = email;
+          get("betaPassword").value = "synthetisch";
+          get("betaLogin").requestSubmit();
+          for (let attempt = 0; attempt < 50 && get("betaSubmit").disabled; attempt++) {
+            await new Promise(resolve => setTimeout(resolve, 20));
+          }
+        };
+        await login("denied@example.test");
+        const denied = get("betaShell").hidden && get("betaStatus").textContent.includes("nicht freigeschaltet");
+        await login("allowed@example.test");
+        const authorized = !get("betaShell").hidden && get("betaGate").hidden;
+        get("startReport").click();
+        Object.defineProperty(navigator, "geolocation", {value:{getCurrentPosition:
+          success => success({coords:{latitude:49.45,longitude:11.08}})}});
+        get("gps").click();
+        return {initial, denied, authorized, gps: get("loc").textContent.includes("49.45000")};
+      })()`);
+      assert.deepEqual(result, {initial:true, denied:true, authorized:true, gps:true});
+    }
+
   } finally {
     websocket?.close();
     if (browser.pid && browser.exitCode === null) {

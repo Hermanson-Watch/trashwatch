@@ -2,8 +2,8 @@ import { readFile, writeFile } from "node:fs/promises";
 
 const root = new URL("../", import.meta.url);
 const read = name => readFile(new URL(name, root), "utf8");
-const [page, css, photoModule, authorityModule, adapter] = await Promise.all([
-  read("index.html"), read("trashwatch.css"), read("p0-photo.mjs"), read("authority.mjs"), read("scripts/preview-adapter.js"),
+const [page, css, photoModule, authorityModule, municipalities, regions, adapter] = await Promise.all([
+  read("index.html"), read("trashwatch.css"), read("p0-photo.mjs"), read("authority.mjs"), read("authority-municipalities.mjs"), read("authority-regions.mjs"), read("scripts/preview-adapter.js"),
 ]);
 function replace(text, pattern, value) {
   const result = text.replace(pattern, () => value);
@@ -18,7 +18,7 @@ html = replace(html, "<title>TrashWatch 0.10</title>", "<title>TrashWatch · Int
 html = replace(html, '<link rel="stylesheet" href="./trashwatch.css">', "<style>\n" + css + "</style>");
 html = replace(html, '<script type="module">', "<script>\n(async () => {");
 html = replace(html, /import \{ localP0[^\n]+\nimport \{ photoInputAllowed[^\n]+\n/, photoModule.replace(/^export /gm, ""));
-html = replace(html, /import \{ addressLocality[^\n]+\n/, authorityModule.replace(/^export /gm, ""));
+html = replace(html, /import \{ addressLocality[^\n]+\n/, [municipalities, regions, authorityModule].join("\n").replace(/^import .*\n/gm, "").replace(/^export /gm, ""));
 html = replace(html, "const previewMode = false;", "const previewMode = true;");
 html = replace(html, /\/\/ BEGIN LOCAL LOCATION[\s\S]*?\/\/ END LOCAL LOCATION/, "");
 html = replace(html, /\/\/ BEGIN LOCAL CONNECTION[\s\S]*?\/\/ END LOCAL CONNECTION/, adapter);

@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { addressLocality, suggestAuthority } from "../authority.mjs";
+import { districtMunicipalities } from "../authority-municipalities.mjs";
 
 const pilot = {
   municipality: "Nürnberg", postalCode: "90402", district: "", category: "Wilder Müll",
@@ -59,4 +60,76 @@ test("Formatierte Adresse und provisorische Zuständigkeit", () => {
     { postalCode: "90402", municipality: "Nürnberg" });
   assert.equal(addressLocality("Am Beispielschild"), null);
   assert.match(decide({ category: "" }).message, /Vorläufig/);
+});
+
+const districts = new Map([
+  ["09572", ["Erlangen-Höchstadt", "09193 20-1717", 25]],
+  ["09573", ["Fürth", "0911 9773-0", 14]],
+  ["09574", ["Nürnberger Land", "09123 950-0", 27]],
+]);
+
+test("Kreisverzeichnis enthält alle 66 Gemeinden mit eindeutigen AGS und belegter Orts-PLZ", () => {
+  assert.equal(new Set(districtMunicipalities.map(([ags]) => ags)).size, 66);
+  for (const [prefix, [, , count]] of districts) {
+    assert.equal(districtMunicipalities.filter(([ags]) => ags.startsWith(prefix)).length, count);
+  }
+  for (const [ags, , postalCode] of districtMunicipalities) {
+    assert.match(ags, /^\d{8}$/);
+    assert.match(postalCode, /^\d{5}$/);
+  }
+});
+
+for (const [ags, municipality, postalCode] of districtMunicipalities) {
+  const [county, phone] = districts.get(ags.slice(0, 5));
+  test("Kreiszuordnung und PLZ-Prüfung · " + municipality, () => {
+    const fields = { municipality, postalCode, placeType: "forest", category: "Bauschutt" };
+    for (const input of [fields, { ...fields, district: "Landkreis " + county }, { ...fields, postalCode: "", district: county }]) {
+      const result = decide(input);
+      assert.match(result.authority.name, new RegExp("^Landratsamt " + county));
+      assert.equal(result.authority.phone, phone);
+      assert.match(result.authority.url, /^https:\/\//);
+      assert.match(result.message, /zur Klärung/);
+    }
+    assert.equal(decide({ ...fields, postalCode: "10115" }).authority, null);
+    assert.equal(decide({ ...fields, district: "Landkreis Bamberg" }).authority, null);
+    assert.equal(decide({ ...fields, postalCode: "" }).authority, null);
+  });
+}
+
+for (const [municipality, postalCode, placeType, category, expected] of [
+  ["Fürth", "90762", "park", "Sperrmüll", /Mängelmelder/],
+  ["Fürth", "90762", "forest", "Elektroschrott", /Abfallrecht/],
+  ["Fürth", "90762", "park", "Gefahrstoffe", /Abfallrecht/],
+  ["Erlangen", "91058", "private", "Bauschutt", /Stadt Erlangen/],
+  ["Schwabach", "91126", "public", "Hausmüll", /Mängelmelder/],
+  ["Schwabach", "91126", "forest", "Gefahrstoffe", /Umweltschutzamt/],
+  ["Zirndorf", "90513", "park", "Sperrmüll", /Stadt Zirndorf/],
+  ["Zirndorf", "90513", "park", "Bauschutt", /Landratsamt Fürth/],
+  ["Lauf an der Pegnitz", "91207", "public", "Plastik", /Stadt Lauf/],
+  ["Lauf an der Pegnitz", "91207", "public", "Gefahrstoffe", /Landratsamt Nürnberger Land/],
+]) {
+  test([municipality, placeType, category].join(" · "), () => {
+    const result = decide({ municipality, postalCode, placeType, category });
+    assert.match(result.authority.name, expected);
+    if (category === "Gefahrstoffe") assert.match(result.advisory, /112/);
+  });
+}
+
+test("Gemeindename, PLZ, Adresse und Kreis werden gemeinsam abgeglichen", () => {
+  const erlangen = { municipality: "Erlangen", postalCode: "91054" };
+  assert.match(decide(erlangen).authority.name, /Stadt Erlangen/);
+  assert.match(decide({ municipality: "Buckenhof", postalCode: "91054" }).authority.name, /Landratsamt Erlangen-Höchstadt/);
+  for (const fields of [
+    { ...erlangen, district: "Erlangen-Höchstadt" },
+    { ...erlangen, address: "Beispielweg, 91054 Buckenhof" },
+    { municipality: "Fürth", postalCode: "90762", district: "Landkreis Fürth" },
+    { municipality: "Fürth", postalCode: "" },
+    { municipality: "Fürth", postalCode: "64658" },
+    { municipality: "Zirndorf", postalCode: "90505" },
+    { municipality: "Gremsdorf", postalCode: "91315" },
+    { municipality: "Nürnberger Land", postalCode: "91207" },
+    { municipality: "Bamberg", postalCode: "96047" },
+  ]) assert.equal(decide(fields).authority, null, JSON.stringify(fields));
+  assert.match(decide({ municipality: "Fuerth", postalCode: "", district: "Stadt Fuerth" }).authority.name, /Stadt Fürth/);
+  assert.match(decide({ municipality: "Markt Rosstal", postalCode: "90574", district: "Landkreis Fuerth" }).authority.name, /Landratsamt Fürth/);
 });

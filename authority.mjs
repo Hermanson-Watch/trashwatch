@@ -1,21 +1,23 @@
-const municipalWaste = "https://www.nuernberg.de/internet/abfallwirtschaft/wilder_muell.html";
-const environment = "https://www.nuernberg.de/internet/umweltamt/umwelttelefon.html";
-const normalise = value => String(value ?? "").trim().toLowerCase().normalize("NFC").replace(/\s+/gu, " ");
+import { districtMunicipalities } from "./authority-municipalities.mjs";
+import { areas, cityMunicipalities, municipalPublicContacts } from "./authority-regions.mjs";
 
-const nuremberg = {
-  municipalities: new Set(["nürnberg", "nuernberg", "nurnberg", "stadt nürnberg", "stadt nuernberg", "stadt nurnberg"]),
-  districts: new Set(["kreisfreie stadt", "kreisfreie stadt nürnberg", "kreisfreie stadt nuernberg", "kreisfreie stadt nurnberg"]),
-  postalCodes: new Set(("90402 90403 90408 90409 90411 90419 90425 90427 90429 90431 " +
-    "90439 90441 90443 90449 90451 90453 90455 90459 90461 90469 90471 90473 90475 90478 90480 90482 90489 90491").split(" ")),
-  byPlace: new Map([
-    ["public", { name: "ASN – Abfallwirtschaftsbetrieb Stadt Nürnberg", phone: "0911 231-5911", url: municipalWaste }],
-    ["park", { name: "SÖR – Servicebetrieb Öffentlicher Raum", phone: "0911 231-7637", url: municipalWaste }],
-    ["private", { name: "Umweltamt Nürnberg", phone: "0911 231-2304", url: environment }],
-    ["forest", { name: "Umweltamt Nürnberg", phone: "0911 231-2304", url: environment }],
-  ]),
-  hazardousWaste: { name: "Umwelttelefon des Umweltamts Nürnberg", phone: "0911 231-2304", url: environment },
-};
-const regions = [nuremberg];
+const normalise = value => String(value ?? "").trim().toLowerCase().normalize("NFC")
+  .replace(/[äöüß]/gu, char => ({ ä: "ae", ö: "oe", ü: "ue", ß: "ss" })[char])
+  .replace(/[‐‑–]/gu, "-").replace(/\s+/gu, " ");
+const localityKey = value => normalise(value).replace(/^(stadt|markt|gemeinde) /u, "");
+const municipalities = [...cityMunicipalities, ...districtMunicipalities].map(([ags, name, codes, ...aliases]) => ({
+  ags, area: areas.get(ags.slice(0, 5)), postalCodes: new Set(codes ? codes.split(" ") : []),
+  names: new Set([name, ...aliases, ...(ags === "09564000" ? ["Nurnberg"] : [])].map(localityKey)),
+}));
+
+function districtMatches(area, county) {
+  if (area.type === "district") return county.replace(/^landkreis /u, "") === normalise(area.name);
+  return county === "kreisfreie stadt" ||
+    county === "kreisfreie stadt " + normalise(area.name) ||
+    county === "stadt " + normalise(area.name) ||
+    (area.name === "Nürnberg" && county === "kreisfreie stadt nurnberg");
+}
+
 const emergencyNote = "Bei akuter Gefahr 112 anrufen. Abstand halten und den Abfall nicht berühren.";
 const emergencySource = "https://www.nuernberg.de/internet/feuerwehr/notruf.html";
 
@@ -35,25 +37,44 @@ export function suggestAuthority({ municipality, postalCode, district, address, 
   const unclear = message => ({ authority: null, message, ...safety });
   if (danger) return unclear("Zuständigkeit bei möglicher Gefahr bitte direkt klären.");
 
-  const city = normalise(municipality);
-  const region = regions.find(entry => entry.municipalities.has(city));
+  const city = localityKey(municipality);
   const addressPlace = addressLocality(address);
   const post = normalise(postalCode);
   const county = normalise(district);
   if (!city) return unclear("Bitte Stadt oder Gemeinde prüfen und eintragen.");
-  if (!region) return unclear("Für diese Gemeinde ist noch keine Meldestelle hinterlegt.");
-  if ((post && !region.postalCodes.has(post)) ||
-      (addressPlace && (addressPlace.ambiguous || !region.municipalities.has(normalise(addressPlace.municipality)) ||
-        !region.postalCodes.has(addressPlace.postalCode) || (post && post !== addressPlace.postalCode))) ||
-      (county && !region.districts.has(county))) {
-    return unclear("Die Ortsangaben passen nicht eindeutig zur Stadt Nürnberg. Bitte Gemeinde, PLZ und Landkreis prüfen.");
+  const named = municipalities.filter(entry => entry.names.has(city));
+  if (!named.length) return unclear("Für diese Gemeinde ist noch keine Meldestelle hinterlegt.");
+  if (addressPlace?.ambiguous || (post && addressPlace && post !== addressPlace.postalCode)) {
+    return unclear("Die Ortsangaben sind widersprüchlich. Bitte Adresse, Gemeinde und PLZ prüfen.");
   }
-  const authority = region.byPlace.get(placeType);
-  if (!authority) return unclear("Bitte Fundortart auswählen oder Zuständigkeit vor Ort klären.");
+  const suppliedPost = post || addressPlace?.postalCode || "";
+  const matches = named.filter(entry =>
+    (!county || districtMatches(entry.area, county)) &&
+    (!addressPlace || entry.names.has(localityKey(addressPlace.municipality))) &&
+    (!suppliedPost || entry.postalCodes.has(suppliedPost)) &&
+    (suppliedPost || (county && county !== "kreisfreie stadt") ||
+      (entry.area.type === "city" && !entry.area.needsLocationEvidence)));
+  if (matches.length !== 1) {
+    return unclear("Die Ortsangaben sind nicht eindeutig. Bitte Gemeinde, PLZ und Landkreis prüfen.");
+  }
+  if (!["public", "park", "private", "forest"].includes(placeType)) {
+    return unclear("Bitte Fundortart auswählen oder Zuständigkeit vor Ort klären.");
+  }
 
-  if (hazardous) {
-    return { authority: region.hazardousWaste, message: "Anlaufstelle zur Klärung bei vermuteten Gefahrstoffen.",
-      ...safety };
+  const { ags, area } = matches[0];
+  const provisional = category ? "" : "Vorläufiger Vorschlag nach Fundort. Die Müllart kann ihn ändern.";
+  if (area.type === "district") {
+    const localContact = ["public", "park"].includes(placeType) && !hazardous && category !== "Bauschutt"
+      ? municipalPublicContacts.get(ags) : null;
+    if (localContact) return { authority: localContact, message: provisional };
+    return {
+      authority: area.clarification,
+      message: "Anlaufstelle zur Klärung. Die konkrete Zuständigkeit kann bei der Gemeinde oder einer anderen Stelle liegen.",
+      ...safety,
+    };
   }
-  return { authority, message: category ? "" : "Vorläufiger Vorschlag nach Fundort. Die Müllart kann ihn ändern." };
+  if (hazardous) {
+    return { authority: area.hazardous, message: "Anlaufstelle zur Klärung bei vermuteten Gefahrstoffen.", ...safety };
+  }
+  return { authority: area.byPlace[placeType], message: provisional };
 }

@@ -74,7 +74,7 @@ test("Chromium: deutscher Meldeablauf, EXIF, Löschung und schmale Ansicht", { t
       response.end(JSON.stringify({ url: "http://127.0.0.1:54321", publicKey: "synthetic-key" }));
     } else if (path === "/p0-sdk.mjs") {
       response.setHeader("Content-Type", "text/javascript"); response.end(sdk);
-    } else if (["/", "/p0-client.mjs", "/p0-photo.mjs", "/authority.mjs", "/trashwatch.css", "/trashwatch-vorschau.html"].includes(path)) {
+    } else if (["/", "/p0-client.mjs", "/p0-photo.mjs", "/authority.mjs", "/authority-regions.mjs", "/authority-municipalities.mjs", "/trashwatch.css", "/trashwatch-vorschau.html"].includes(path)) {
       const isHtml = path === "/" || path.endsWith(".html");
       response.setHeader("Content-Type", isHtml ? "text/html; charset=utf-8" : path.endsWith(".css") ? "text/css" : "text/javascript");
       response.end(await readFile(new URL(path === "/" ? "index.html" : path.slice(1), root)));
@@ -311,9 +311,15 @@ test("Chromium: deutscher Meldeablauf, EXIF, Löschung und schmale Ansicht", { t
           ["Nürnberg", "90402", "", "public", "Sperrmüll", false, "ASN"],
           ["Nürnberg", "90403", "", "park", "Wilder Müll", false, "SÖR"],
           ["Nürnberg", "90402", "", "public", "Gefahrstoffe", true, "Bei akuter Gefahr 112"],
-          ["Fürth", "90762", "", "public", "Plastik", false, "noch keine Meldestelle"],
+          ["Bamberg", "96047", "", "public", "Plastik", false, "noch keine Meldestelle"],
           ["Nürnberg", "90402", "Nürnberger Land", "public", "Wilder Müll", false, "nicht eindeutig"],
           ["Nürnberg", "90402", "", "public", "Wilder Müll", false, "ASN", true],
+          ["Fürth", "90762", "", "park", "Hausmüll", false, "Stadt Fürth – Mängelmelder"],
+          ["Erlangen", "91052", "", "forest", "Gefahrstoffe", false, "Amt für Umweltschutz"],
+          ["Schwabach", "91126", "", "public", "Plastik", false, "Stadt Schwabach – Mängelmelder"],
+          ["Lauf an der Pegnitz", "91207", "Nürnberger Land", "forest", "Bauschutt", false, "Landratsamt Nürnberger Land"],
+          ["Zirndorf", "90513", "Fürth", "private", "Wilder Müll", false, "Landratsamt Fürth"],
+          ["Herzogenaurach", "91074", "Erlangen-Höchstadt", "forest", "Wilder Müll", false, "Landratsamt Erlangen-Höchstadt"],
         ];
         get("navMeld").click();
         get("newReport").click();
@@ -341,7 +347,7 @@ test("Chromium: deutscher Meldeablauf, EXIF, Löschung und schmale Ansicht", { t
           return passed;
         });
       })()`);
-      assert.deepEqual(practical, Array(7).fill(true), "Praxisszenarien bei " + width + " CSS-Pixeln");
+      assert.deepEqual(practical, Array(13).fill(true), "Praxisszenarien bei " + width + " CSS-Pixeln");
     }
     assert.equal(networkUrls.filter(url => /^https?:/.test(url) && url !== offlineUrl).length, 0, "Offline-Vorschau darf keine Netzwerkanfragen senden.");
   } finally {

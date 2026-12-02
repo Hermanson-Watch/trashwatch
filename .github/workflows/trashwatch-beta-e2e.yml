@@ -1,0 +1,58 @@
+name: TrashWatch beta end-to-end
+
+on:
+  push:
+    branches: [trashwatch-p3-beta-review]
+
+permissions:
+  contents: read
+
+jobs:
+  local-supabase:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      TRASHWATCH_BETA_STACK: ${{ runner.temp }}/trashwatch-beta
+    steps:
+      - uses: actions/checkout@08eba0b27e820071cde6df949e0beb9ba4906955 # v4.3.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: "24"
+      - uses: supabase/setup-cli@b60b5899c73b63a2d2d651b1e90db8d4c9392f51 # v1.6.0
+        with:
+          version: 2.98.2
+      - name: Build dedicated local test stack
+        run: |
+          npm ci --prefix p0-local --no-audit --no-fund
+          node beta/build.mjs "$TRASHWATCH_BETA_STACK"
+          df -h /var/lib/docker
+      - name: Run against real local Auth, PostgREST and Storage
+        shell: bash
+        run: |
+          set -euo pipefail
+          supabase start --workdir "$TRASHWATCH_BETA_STACK" \
+            -x realtime,imgproxy,mailpit,postgres-meta,studio,edge-runtime,logflare,vector,supavisor \
+            > "$RUNNER_TEMP/trashwatch-start.log" 2>&1 || {
+              grep -Ei 'no space left|rate exceeded|failed to pull|error|unhealthy' "$RUNNER_TEMP/trashwatch-start.log" | tail -15
+              exit 1
+            }
+          printf '%s\n' 'BETA_PROJECT_REF=local' 'BETA_APP_ORIGIN=http://127.0.0.1:8000' > "$RUNNER_TEMP/trashwatch.env"
+          supabase functions serve --workdir "$TRASHWATCH_BETA_STACK" --env-file "$RUNNER_TEMP/trashwatch.env" \
+            > "$RUNNER_TEMP/trashwatch-edge.log" 2>&1 &
+          ready=false
+          for attempt in {1..60}; do
+            result=$(curl --max-time 4 --silent --output /dev/null --write-out '%{http_code}' \
+              --request POST 'http://127.0.0.1:54321/functions/v1/report-media?action=read&id=1' || true)
+            if [[ "$result" == 401 ]]; then ready=true; break; fi
+            sleep 2
+          done
+          if [[ "$ready" != true ]]; then
+            grep -Ei 'error|failed|listen' "$RUNNER_TEMP/trashwatch-edge.log" | tail -15
+            exit 1
+          fi
+          node --test beta/integration.test.mjs
+      - name: Stop this local test stack
+        if: always()
+        run: supabase stop --project-id trashwatch-p3-beta

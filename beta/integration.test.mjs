@@ -74,6 +74,14 @@ test("Isolierter Beta-Stack: Auth, Meldung, EXIF, Privatheit und vollständiges 
   assert.match(report_number, /^TW-/);
   assert.equal(state, "submitted");
   assert.deepEqual((await call("/rest/v1/reports", {token:b.token})).data, []);
+  const second = await submit(b);
+  assert.equal(second.status, 201);
+  const otherId = second.data[0].id;
+  assert.notEqual(otherId, id);
+  const ownIds = async user => (await call("/rest/v1/reports?select=id", {token:user.token})).data;
+  assert.deepEqual(await ownIds(a), [{id}]);
+  assert.deepEqual(await ownIds(b), [{id:otherId}]);
+  assert.deepEqual(await ownIds(denied), []);
   assert.equal((await media("upload", a.token, id, { raw:true, body:thumbnail, headers:{Origin:"https://other.invalid"} })).status, 403);
   assert.equal((await media("upload", denied.token, id, { raw:true, body:thumbnail })).status, 403);
   assert.equal((await media("upload", b.token, id, { raw:true, body:thumbnail })).status, 404);
@@ -84,6 +92,10 @@ test("Isolierter Beta-Stack: Auth, Meldung, EXIF, Privatheit und vollständiges 
   assert.equal(photo.headers.get("cache-control"), "no-store");
   assert.ok(Buffer.isBuffer(photo.data) && !photo.data.includes(Buffer.from("P0-synthetic-fixture")));
   assert.equal((await media("read", b.token, id)).status, 404);
+  assert.equal((await media("upload", b.token, otherId, {raw:true, body:thumbnail})).status, 200);
+  assert.equal((await media("read", b.token, otherId)).status, 200);
+  assert.equal((await media("read", a.token, otherId)).status, 404);
+  assert.deepEqual((await call("/rest/v1/report_images?select=report_id", {token:b.token})).data, [{report_id:otherId}]);
   const direct = await call("/storage/v1/object/sign/report-images/" + a.id + "/" + id + "/photo.jpg",
     { method:"POST", token:a.token, body:{expiresIn:600} });
   assert.ok(direct.status >= 400);
@@ -96,6 +108,11 @@ test("Isolierter Beta-Stack: Auth, Meldung, EXIF, Privatheit und vollständiges 
   assert.equal((await media("delete", a.token, id)).status, 200);
   assert.equal((await media("delete", a.token, id)).status, 200);
   assert.equal((await media("read", a.token, id)).status, 404);
+  assert.deepEqual(await ownIds(a), []);
+  assert.deepEqual(await ownIds(b), [{id:otherId}]);
+  assert.equal((await media("read", b.token, otherId)).status, 200);
+  assert.equal((await media("delete", b.token, otherId)).status, 200);
+  assert.equal((await media("read", b.token, otherId)).status, 404);
   for (const table of ["reports", "report_images", "storage.objects"]) {
     assert.equal(sql("select count(*) from " + table), "0");
   }

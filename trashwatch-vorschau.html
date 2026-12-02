@@ -339,6 +339,7 @@ dialog::backdrop { background: #000b; }
         <legend tabindex="-1">Fundort</legend>
         <div class="location-actions">
           <button type="button" class="secondary" id="gps"><svg class="icon" aria-hidden="true"><use href="#icon-target"/></svg>Beispielstandort erfassen</button>
+          <button type="button" class="secondary" id="demoDenyGps">Standortfreigabe verweigern (simuliert)</button>
           <p id="loc" role="status">Kein GPS-Standort erfasst</p>
           <small>Prüfe, ob dein aktueller Standort dem Müllfundort entspricht.</small>
           <button type="button" id="clearGps" hidden>GPS entfernen / Fundort korrigieren</button>
@@ -637,10 +638,22 @@ const demoRecords = new Map();
 const demoPhotos = new Map();
 let demoId = 0;
 
-const locate = success => success({ coords:{ latitude:49.45, longitude:11.08 } });
+let denyNextLocation = false;
+function locate(success, failure) {
+  if (denyNextLocation) {
+    denyNextLocation = false;
+    failure({ code: 1 });
+    return;
+  }
+  success({ coords:{ latitude:49.45, longitude:11.08 } });
+}
 
 function connect() {
   $("previewHint").hidden = false;
+  $("demoDenyGps").onclick = () => {
+    denyNextLocation = true;
+    $("gps").click();
+  };
   $("photo").hidden = true;
   $("demoPhoto").hidden = false;
   $("demoPhoto").onclick = () => {

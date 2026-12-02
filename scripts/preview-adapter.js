@@ -5,10 +5,22 @@ const demoRecords = new Map();
 const demoPhotos = new Map();
 let demoId = 0;
 
-const locate = success => success({ coords:{ latitude:49.45, longitude:11.08 } });
+let denyNextLocation = false;
+function locate(success, failure) {
+  if (denyNextLocation) {
+    denyNextLocation = false;
+    failure({ code: 1 });
+    return;
+  }
+  success({ coords:{ latitude:49.45, longitude:11.08 } });
+}
 
 function connect() {
   $("previewHint").hidden = false;
+  $("demoDenyGps").onclick = () => {
+    denyNextLocation = true;
+    $("gps").click();
+  };
   $("photo").hidden = true;
   $("demoPhoto").hidden = false;
   $("demoPhoto").onclick = () => {

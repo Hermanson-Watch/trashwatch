@@ -296,6 +296,53 @@ test("Chromium: deutscher Meldeablauf, EXIF, Löschung und schmale Ansicht", { t
       return { nature, noExternalMap, syntheticPhotoOnly, listed };
     })()`);
     assert.deepEqual(offline, { nature:true, noExternalMap:true, syntheticPhotoOnly:true, listed:true });
+    for (const width of [320, 360, 390]) {
+      await send("Emulation.setDeviceMetricsOverride", { width, height:640, mobile:true, deviceScaleFactor:2 });
+      const practical = await evaluate(`(async () => {
+        const get = id => document.getElementById(id);
+        const set = (id, value, event = "input") => {
+          get(id).value = value;
+          get(id).dispatchEvent(new Event(event));
+        };
+        const fit = () => document.documentElement.scrollWidth <= innerWidth &&
+          get("wizardActions").getBoundingClientRect().bottom <= get("navMeld").getBoundingClientRect().top + 8;
+        const cases = [
+          ["Nürnberg", "90402", "", "public", "Hausmüll", false, "ASN"],
+          ["Nürnberg", "90402", "", "public", "Sperrmüll", false, "ASN"],
+          ["Nürnberg", "90403", "", "park", "Wilder Müll", false, "SÖR"],
+          ["Nürnberg", "90402", "", "public", "Gefahrstoffe", true, "Bei akuter Gefahr 112"],
+          ["Fürth", "90762", "", "public", "Plastik", false, "noch keine Meldestelle"],
+          ["Nürnberg", "90402", "Nürnberger Land", "public", "Wilder Müll", false, "nicht eindeutig"],
+          ["Nürnberg", "90402", "", "public", "Wilder Müll", false, "ASN", true],
+        ];
+        get("navMeld").click();
+        get("newReport").click();
+        return cases.map(([city, postal, district, place, category, danger, expected, deny]) => {
+          if (deny) get("demoDenyGps").click();
+          const denied = !deny || (get("loc").textContent.includes("Standortfreigabe verweigert") && get("reverse").hidden);
+          set("address", "Synthetischer Fundort");
+          set("city", city);
+          set("postalCode", postal);
+          set("district", district);
+          set("placeType", place, "change");
+          const fundortFits = fit();
+          get("stepNext").click();
+          set("category", category, "change");
+          get("stepNext").click();
+          get("danger").checked = danger;
+          get("danger").dispatchEvent(new Event("change"));
+          get("stepNext").click();
+          get("stepNext").click();
+          const review = get("review").textContent;
+          const passed = denied && fundortFits && fit() && get("progress").value === 5 &&
+            review.includes(expected) && !get("review").querySelector("a") &&
+            (!/112|eindeutig|keine Meldestelle/.test(expected) || !/ASN|SÖR|Umweltamt/.test(review));
+          for (let i = 0; i < 4; i++) get("stepBack").click();
+          return passed;
+        });
+      })()`);
+      assert.deepEqual(practical, Array(7).fill(true), "Praxisszenarien bei " + width + " CSS-Pixeln");
+    }
     assert.equal(networkUrls.filter(url => /^https?:/.test(url) && url !== offlineUrl).length, 0, "Offline-Vorschau darf keine Netzwerkanfragen senden.");
   } finally {
     websocket?.close();

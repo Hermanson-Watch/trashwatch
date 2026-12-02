@@ -24,6 +24,8 @@ html = replace(html, /\/\/ BEGIN LOCAL LOCATION[\s\S]*?\/\/ END LOCAL LOCATION/,
 html = replace(html, /\/\/ BEGIN LOCAL CONNECTION[\s\S]*?\/\/ END LOCAL CONNECTION/, adapter);
 html = replace(html, "</script>", "})();\n</script>");
 html = replace(html, "GPS-Standort erfassen", "Beispielstandort erfassen");
+html = replace(html, "Beispielstandort erfassen</button>", `Beispielstandort erfassen</button>
+          <button type="button" class="secondary" id="demoDenyGps">Standortfreigabe verweigern (simuliert)</button>`);
 html = replace(html, "Adresse ermitteln (Geoapify)", "Beispieladresse übernehmen");
 html = replace(html, /(<small id="reverseNotice" hidden>)[^<]+/, '<small id="reverseNotice" hidden>Die Vorschau verwendet eine synthetische Adresse.');
 html = replace(html, 'id="photo" type="file"', 'id="photo" hidden type="file"');

@@ -11,8 +11,6 @@ jobs:
   local-supabase:
     runs-on: ubuntu-24.04
     timeout-minutes: 25
-    env:
-      TRASHWATCH_BETA_STACK: ${{ runner.temp }}/trashwatch-beta
     steps:
       - uses: actions/checkout@08eba0b27e820071cde6df949e0beb9ba4906955 # v4.3.0
         with:
@@ -25,6 +23,8 @@ jobs:
           version: 2.98.2
       - name: Build dedicated local test stack
         run: |
+          export TRASHWATCH_BETA_STACK="$RUNNER_TEMP/trashwatch-beta"
+          echo "TRASHWATCH_BETA_STACK=$TRASHWATCH_BETA_STACK" >> "$GITHUB_ENV"
           npm ci --prefix p0-local --no-audit --no-fund
           node beta/build.mjs "$TRASHWATCH_BETA_STACK"
           df -h /var/lib/docker

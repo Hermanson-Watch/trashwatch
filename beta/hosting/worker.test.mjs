@@ -1,14 +1,82 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import worker from "./worker.mjs";
-const origin="https://beta.example.test",ref="abcdefghijklmnopqrst",token="aaa.bbb.ccc";
-const env={BETA_PROJECT_REF:ref,SUPABASE_URL:"https://"+ref+".supabase.co",SUPABASE_PUBLIC_KEY:"sb_publishable_fake",BETA_APP_ORIGIN:origin,ASSETS:{fetch:async()=>new Response("protected")},LOGIN_LIMITER:{limit:async()=>({success:true})}};
-let grant=true,valid=true;
-globalThis.fetch=async (url)=>{if(url.includes("/auth/v1/user"))return Response.json({id:"test",is_anonymous:false},{status:valid?200:401});if(url.includes("/rpc/"))return Response.json(grant);if(url.includes("/token?"))return Response.json({access_token:token,expires_in:900});return new Response(null,{status:204})};
+const origin="https://beta.example.test",ref="abcdefghijklmnopqrst";
+const uid="00000000-0000-4000-8000-000000000001";
+const sid="00000000-0000-4000-8000-000000000002";
+const encode=o=>Buffer.from(JSON.stringify(o)).toString("base64url");
+const issue=(changes={})=>"aaa."+encode({sub:uid,session_id:sid,iat:Math.floor(Date.now()/1000),exp:Math.floor(Date.now()/1000)+900,...changes})+".sig";
+const token=issue();
+let grant=true,valid=true,revoked=false,limit=true,attempts=0,assets=0,apiCalls=0;
+const env={
+ BETA_PROJECT_REF:ref,SUPABASE_URL:"https://"+ref+".supabase.co",
+ SUPABASE_PUBLIC_KEY:"sb_publishable_fake",BETA_APP_ORIGIN:origin,
+ SUPABASE_SERVICE_ROLE_KEY:"synthetic-service-only",
+ LOGIN_RATE_PEPPER:"synthetic-testing-secret-of-at-least-32-chars",
+ ASSETS:{fetch:async()=>{assets++;return new Response("protected")}},
+ LOGIN_LIMITER:{limit:async()=>({success:limit})}
+};
+globalThis.fetch=async (input,init={})=>{
+ apiCalls++;
+ const url=String(input);
+ if(url.includes("/auth/v1/user"))return Response.json({id:uid,is_anonymous:false},{status:valid?200:401});
+ if(url.includes("/rpc/beta_can_access"))return Response.json(grant&&!revoked);
+ if(url.includes("/rpc/beta_consume_login")){attempts++;return Response.json(limit);}
+ if(url.includes("/rpc/beta_revoke_current_session")){if(revoked)return Response.json(false);revoked=true;return Response.json(true);}
+ if(url.includes("/token?"))return Response.json({access_token:token,expires_in:900});
+ if(url.includes("/logout?"))return new Response(null,{status:204});
+ return new Response(null,{status:404});
+};
 const call=(path,opts={},e=env)=>worker.fetch(new Request(origin+path,opts),e);
 const auth={headers:{Cookie:"__Host-tw_session="+token}};
-test("anonymous assets and direct session denied",async()=>{for(const p of ["/index.html","/app.mjs","/beta-config.json","/trashwatch.css","/_auth/session","/p0-sdk.mjs"])assert.equal((await call(p)).status,403);assert.equal((await call("/")).status,303)});
-test("login public, cross-origin rejected, rate limit",async()=>{assert.equal((await call("/_auth/login")).status,200);const opts={method:"POST",headers:{Origin:origin,"Content-Type":"application/x-www-form-urlencoded","CF-Connecting-IP":"192.0.2.1"},body:"email=a%40example.test&password=test"};assert.equal((await call("/_auth/login",{...opts,headers:{...opts.headers,Origin:"https://evil.test"}})).status,403);assert.equal((await call("/_auth/login",opts,{...env,LOGIN_LIMITER:{limit:async()=>({success:false})}})).status,429);const r=await call("/_auth/login",opts);assert.equal(r.status,303);assert.match(r.headers.get("set-cookie"),/Secure; HttpOnly; SameSite=Strict/)});
-test("authorized assets, revoked and invalid sessions",async()=>{assert.equal(await (await call("/app.mjs",auth)).text(),"protected");grant=false;assert.equal((await call("/app.mjs",auth)).status,403);grant=true;valid=false;assert.equal((await call("/app.mjs",auth)).status,403);valid=true;assert.equal((await call("/app.mjs",{headers:{Cookie:"__Host-tw_session=invalid"}})).status,403)});
-test("logout clears cookie, rejects cross-origin",async()=>{assert.equal((await call("/_auth/logout",{method:"POST",headers:{Origin:"https://evil.test"}})).status,403);const r=await call("/_auth/logout",{method:"POST",headers:{...auth.headers,Origin:origin}});assert.equal(r.status,303);assert.match(r.headers.get("set-cookie"),/Max-Age=0/)});
-test("production and missing configuration fail closed",async()=>{assert.equal((await call("/app.mjs",auth,{...env,BETA_PROJECT_REF:"bqhaddawiuvgrlvgkgqj"})).status,503);assert.equal((await call("/app.mjs",auth,{})).status,503)});
+test("anonymous assets and direct session denied",async()=>{
+ const before=assets;
+ for(const p of ["/index.html","/app.mjs","/beta-config.json","/trashwatch.css","/_auth/session","/p0-sdk.mjs","/authority.mjs"]){
+  assert.equal((await call(p)).status,403,p);
+ }
+ assert.equal(assets,before);
+ assert.equal((await call("/")).status,303);
+ assert.equal((await call("/_auth/login")).status,200);
+});
+test("login rejects cross-origin and fails closed under global or IP throttling",async()=>{
+ const opts={method:"POST",headers:{Origin:origin,"Content-Type":"application/x-www-form-urlencoded","CF-Connecting-IP":"192.0.2.1"},body:"email=a%40example.test&password=test"};
+ assert.equal((await call("/_auth/login",{...opts,headers:{...opts.headers,Origin:"https://evil.test"}})).status,403);
+ assert.equal((await call("/_auth/login",opts,{...env,LOGIN_LIMITER:{limit:async()=>({success:false})}})).status,429);
+ limit=false;
+ assert.equal((await call("/_auth/login",opts)).status,429);
+ limit=true;
+ assert.equal((await call("/_auth/login",opts,{...env,LOGIN_RATE_PEPPER:""})).status,503);
+ const r=await call("/_auth/login",opts);
+ assert.equal(r.status,303);
+ assert.match(r.headers.get("set-cookie"),/Secure; HttpOnly; SameSite=Strict/);
+ assert.equal(r.headers.get("cache-control"),"no-store");
+ assert.ok(attempts>=2);
+});
+test("authorized assets, revoked tester and malformed/expired tokens",async()=>{
+ assert.equal(await (await call("/app.mjs",auth)).text(),"protected");
+ grant=false;
+ assert.equal((await call("/app.mjs",auth)).status,403);
+ grant=true;
+ valid=false;
+ assert.equal((await call("/app.mjs",auth)).status,403);
+ valid=true;
+ for(const bad of ["invalid",issue({exp:Math.floor(Date.now()/1000)-1}),issue({iat:Math.floor(Date.now()/1000)-901}),issue({session_id:"wrong"}),issue({sub:"wrong"})]){
+  assert.equal((await call("/app.mjs",{headers:{Cookie:"__Host-tw_session="+bad}})).status,403);
+ }
+});
+test("logout revokes on server, old token stops working, replay rejected",async()=>{
+ assert.equal((await call("/_auth/logout",{method:"POST",headers:{Origin:"https://evil.test"}})).status,403);
+ const r=await call("/_auth/logout",{method:"POST",headers:{...auth.headers,Origin:origin}});
+ assert.equal(r.status,303);
+ assert.match(r.headers.get("set-cookie"),/Max-Age=0/);
+ assert.equal((await call("/app.mjs",auth)).status,403);
+ assert.equal((await call("/_auth/session",auth)).status,403);
+ const replay=await call("/_auth/logout",{method:"POST",headers:{...auth.headers,Origin:origin}});
+ assert.equal(replay.status,503);
+});
+test("invalid configuration, methods, unknown paths fail closed",async()=>{
+ assert.equal((await call("/app.mjs",auth,{...env,BETA_PROJECT_REF:"bqhaddawiuvgrlvgkgqj"})).status,503);
+ assert.equal((await call("/app.mjs",auth,{})).status,503);
+ assert.equal((await call("/app.mjs",{method:"PUT",...auth})).status,405);
+ assert.equal((await call("/admin/secret",auth)).status,403);
+});

@@ -125,4 +125,19 @@ test("Isolierter Beta-Stack: Auth, Meldung, EXIF, Privatheit und vollständiges 
   sql("delete from p0_private.beta_testers where user_id='" + a.id + "'");
   assert.equal((await access(a)).data, false);
   assert.equal((await geo(a.token)).status, 403);
+  // Restore tester only in disposable stack, then revoke the specific session.
+  sql("insert into p0_private.beta_testers(user_id) values ('" + a.id + "')");
+  assert.equal((await access(a)).data, true);
+  const revoked = await call("/rest/v1/rpc/beta_revoke_current_session", {
+    method:"POST", token:a.token, body:{}
+  });
+  assert.equal(revoked.status, 200);
+  assert.equal(revoked.data, true);
+  assert.equal((await access(a)).data, false);
+  assert.equal((await geo(a.token)).status, 403);
+  assert.deepEqual((await call("/rest/v1/reports?select=id", {token:a.token})).data, []);
+  const again = await call("/rest/v1/rpc/beta_revoke_current_session", {
+    method:"POST", token:a.token, body:{}
+  });
+  assert.equal(again.data, false);
 });

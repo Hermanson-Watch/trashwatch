@@ -49,11 +49,11 @@ test("Generierte Beta: private Testnutzer, Eigentum, Limits, Löschung und keine
       create function auth.uid() returns uuid language sql as $$
         select nullif(current_setting('request.jwt.claim.sub', true),'')::uuid
       $$;
-      create function auth.jwt() returns jsonb language sql as $
+      create function auth.jwt() returns jsonb language sql as \$\$
         select jsonb_build_object(
           'session_id',nullif(current_setting('request.jwt.claim.session_id', true),''),
           'iat',nullif(current_setting('request.jwt.claim.iat', true),'')::bigint)
-      $;
+      \$\$;
       create table storage.buckets(id text primary key, name text, public boolean, file_size_limit bigint, allowed_mime_types text[]);
       create table storage.objects(bucket_id text, name text, primary key(bucket_id,name));
       alter table storage.objects enable row level security;

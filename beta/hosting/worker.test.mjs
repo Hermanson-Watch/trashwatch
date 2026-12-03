@@ -54,6 +54,9 @@ test("login rejects cross-origin and fails closed under global or IP throttling"
 });
 test("authorized assets, revoked tester and malformed/expired tokens",async()=>{
  assert.equal(await (await call("/app.mjs",auth)).text(),"protected");
+ const session=await call("/_auth/session",auth);
+ assert.equal(session.status,200);
+ assert.equal((await session.json()).access_token,token);
  grant=false;
  assert.equal((await call("/app.mjs",auth)).status,403);
  grant=true;
@@ -78,5 +81,5 @@ test("invalid configuration, methods, unknown paths fail closed",async()=>{
  assert.equal((await call("/app.mjs",auth,{...env,BETA_PROJECT_REF:"bqhaddawiuvgrlvgkgqj"})).status,503);
  assert.equal((await call("/app.mjs",auth,{})).status,503);
  assert.equal((await call("/app.mjs",{method:"PUT",...auth})).status,405);
- assert.equal((await call("/admin/secret",auth)).status,403);
+ assert.equal((await call("/admin/secret",auth)).status,404);
 });

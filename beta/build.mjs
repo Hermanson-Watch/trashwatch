@@ -54,7 +54,17 @@ auth = edit(auth, '  if (!localHosts.has(url.hostname)) throw new RequestError(5
     url.origin === "https://" + ref + ".supabase.co";
   if (!local && !hosted) throw new RequestError(503, "Getrenntes Testprojekt erforderlich.");`);
 auth = edit(auth, '  return { admin, actor: data.user.id };', `  if (data.user.is_anonymous) throw new RequestError(403, "Kein Zugang zur Testversion.");
-  const access = await admin.rpc("beta_service_check", { actor: data.user.id });
+  const claims = JSON.parse(new TextDecoder().decode(
+    Uint8Array.from(atob(token.split(".")[1].replace(/-/g, "+").replace(/_/g, "/")),
+      c => c.charCodeAt(0))));
+  if (typeof claims.session_id !== "string" ||
+      !/^[0-9a-f-]{36}$/i.test(claims.session_id) ||
+      !Number.isInteger(claims.iat) || claims.sub !== data.user.id) {
+    throw new RequestError(403, "Ungültige Testsitzung.");
+  }
+  const access = await admin.rpc("beta_service_check", {
+    actor: data.user.id, session_id: claims.session_id, issued_at: claims.iat
+  });
   if (access.error || access.data !== true) throw new RequestError(403, "Kein Zugang zur Testversion.");
   return { admin, actor: data.user.id };`);
 await overwrite("_shared/local.ts", auth);

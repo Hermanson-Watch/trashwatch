@@ -1,0 +1,16 @@
+name: P3.5.2 Worker security
+on:
+  push:
+    branches: [trashwatch-p3.5.2-auth]
+permissions:
+  contents: read
+jobs:
+  worker:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: node --test beta/hosting/worker.test.mjs

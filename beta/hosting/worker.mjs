@@ -32,6 +32,7 @@ if(req.headers.get("Origin")!==url.origin)return reply("Forbidden",403);
 if(token)await api(env,"/auth/v1/logout?scope=local",token,{}).catch(()=>null);
 return reply(null,303,{Location:"/_auth/login","Set-Cookie":sessionCookie("",0)});
 }
+if(path==="/_auth/session"&&req.method==="GET"){if(!(await allowed(env,token)))return reply("Forbidden",403);return reply(JSON.stringify({access_token:token}),200,{"Content-Type":"application/json"});}
 if(!["GET","HEAD"].includes(req.method))return reply("Method not allowed",405);
 if(!(await allowed(env,token)))return path==="/"?reply(null,303,{Location:"/_auth/login"}):reply("Forbidden",403);
 if(!["/","/index.html","/trashwatch.css","/beta-config.json",...["app","authority","authority-municipalities","authority-regions","browser-config","p0-client","p0-photo","p0-sdk"].map(x=>"/"+x+".mjs")].includes(path))return reply("Not found",404);

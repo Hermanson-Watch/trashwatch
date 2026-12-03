@@ -78,6 +78,7 @@ test("logout revokes on server, old token stops working, replay rejected",async(
  assert.equal(replay.status,503);
 });
 test("invalid configuration, methods, unknown paths fail closed",async()=>{
+ revoked=false;
  assert.equal((await call("/app.mjs",auth,{...env,BETA_PROJECT_REF:"bqhaddawiuvgrlvgkgqj"})).status,503);
  assert.equal((await call("/app.mjs",auth,{})).status,503);
  assert.equal((await call("/app.mjs",{method:"PUT",...auth})).status,405);

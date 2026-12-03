@@ -2,7 +2,7 @@ name: TrashWatch beta end-to-end
 
 on:
   push:
-    branches: [trashwatch-p3-beta-review]
+    branches: [trashwatch-p3-beta-review, trashwatch-p3.5.2-auth]
 
 permissions:
   contents: read
@@ -21,6 +21,10 @@ jobs:
       - uses: supabase/setup-cli@b60b5899c73b63a2d2d651b1e90db8d4c9392f51 # v1.6.0
         with:
           version: 2.98.2
+      - name: Run Worker and generated-beta security tests
+        run: |
+          npm ci --prefix p0-local --no-audit --no-fund
+          node --test beta/hosting/worker.test.mjs beta/security.test.mjs
       - name: Build dedicated local test stack
         run: |
           export TRASHWATCH_BETA_STACK="$RUNNER_TEMP/trashwatch-beta"

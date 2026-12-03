@@ -45,9 +45,15 @@ test("Generierte Beta: private Testnutzer, Eigentum, Limits, Löschung und keine
       create schema auth;
       create schema storage;
       create table auth.users(id uuid primary key, is_anonymous boolean not null default false);
+      create table auth.sessions(id uuid primary key, user_id uuid not null references auth.users(id));
       create function auth.uid() returns uuid language sql as $$
         select nullif(current_setting('request.jwt.claim.sub', true),'')::uuid
       $$;
+      create function auth.jwt() returns jsonb language sql as $
+        select jsonb_build_object(
+          'session_id',nullif(current_setting('request.jwt.claim.session_id', true),''),
+          'iat',nullif(current_setting('request.jwt.claim.iat', true),'')::bigint)
+      $;
       create table storage.buckets(id text primary key, name text, public boolean, file_size_limit bigint, allowed_mime_types text[]);
       create table storage.objects(bucket_id text, name text, primary key(bucket_id,name));
       alter table storage.objects enable row level security;
@@ -65,9 +71,12 @@ test("Generierte Beta: private Testnutzer, Eigentum, Limits, Löschung und keine
     const anonymous = "00000000-0000-4000-8000-000000000004";
     await db.query("insert into auth.users values ($1,false),($2,false),($3,false),($4,true)", [a,b,c,anonymous]);
     await db.query("insert into p0_private.beta_testers values ($1),($2),($3)", [a,b,anonymous]);
+    await db.query("insert into auth.sessions values ($1,$1),($2,$2),($3,$3),($4,$4)",[a,b,c,anonymous]);
     async function role(name, uid = "") {
       await db.exec("reset role; set role " + name);
       await db.query("select set_config('request.jwt.claim.sub',$1,false)", [uid]);
+      await db.query("select set_config('request.jwt.claim.session_id',$1,false)", [uid]);
+      await db.query("select set_config('request.jwt.claim.iat',$1,false)", [String(Math.floor(Date.now()/1000))]);
     }
     const access = async () => (await db.query("select beta_can_access() as ok")).rows[0].ok;
     const insert = uid => db.query(
@@ -83,7 +92,7 @@ test("Generierte Beta: private Testnutzer, Eigentum, Limits, Löschung und keine
     await role("authenticated", a);
     assert.equal(await access(), true);
     await assert.rejects(insert(b), {code:"42501"});
-    await assert.rejects(db.query("select beta_service_check($1)", [b]), {code:"42501"});
+    await assert.rejects(db.query("select beta_service_check($1,$2,$3)", [b,b,Math.floor(Date.now()/1000)]), {code:"42501"});
     await assert.rejects(db.query("select p0_private.beta_allowed($1)", [b]), {code:"42501"});
     await assert.rejects(db.query("select beta_consume_geocode($1)", [a]), {code:"42501"});
     const report = (await insert(a)).rows[0];
@@ -119,6 +128,20 @@ test("Generierte Beta: private Testnutzer, Eigentum, Limits, Löschung und keine
     await db.query("select p0_finish_delete($1,$2)", [a,report.id]);
     assert.deepEqual((await db.query("select id from reports")).rows, []);
     assert.deepEqual((await db.query("select report_id from report_images")).rows, []);
+    // Session invalidation must affect RLS without waiting for token expiry.
+    await db.exec("reset role");
+    await db.query("insert into p0_private.beta_testers values ($1)", [a]);
+    await role("authenticated", a);
+    assert.equal(await access(), true);
+    assert.equal((await db.query("select beta_revoke_current_session() as ok")).rows[0].ok,true);
+    assert.equal(await access(), false);
+    await assert.rejects(insert(a), {code:"42501"});
+    await role("service_role");
+    const burst = async (id,max) => (await db.query("select beta_consume_login($1,$2) as ok",[id,max])).rows[0].ok;
+    const digest="a".repeat(64);
+    for(let i=0;i<5;i++)assert.equal(await burst(digest,5),true);
+    assert.equal(await burst(digest,5),false);
+    assert.equal(await burst("invalid",5),false);
   } finally {
     await db.close();
     await rm(temp, {recursive:true, force:true});

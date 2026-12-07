@@ -45,7 +45,7 @@ test("Generierte Beta: private Testnutzer, Eigentum, Limits, Löschung und keine
       create schema auth;
       create schema storage;
       create table auth.users(id uuid primary key, is_anonymous boolean not null default false);
-      create table auth.sessions(id uuid primary key, user_id uuid not null references auth.users(id));
+      create table auth.sessions(id uuid primary key, user_id uuid not null references auth.users(id), not_after timestamptz);
       create function auth.uid() returns uuid language sql as $$
         select nullif(current_setting('request.jwt.claim.sub', true),'')::uuid
       $$;

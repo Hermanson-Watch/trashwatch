@@ -25,20 +25,21 @@ alter table p0_private.beta_revoked_sessions enable row level security;
 revoke all on p0_private.beta_revoked_sessions from public, anon, authenticated;
 
 create function p0_private.beta_session_valid(actor uuid, session_id uuid)
-returns boolean language sql stable security definer set search_path = '' as $
+returns boolean language sql stable security definer set search_path = '' as $$
   select actor is not null and session_id is not null
     and exists (select 1 from auth.sessions s
-      where s.id = session_id and s.user_id = actor)
+      where s.id = session_id and s.user_id = actor
+        and (s.not_after is null or s.not_after > now()))
     and not exists (select 1 from p0_private.beta_revoked_sessions x
       where x.session_id = session_id);
-$;
+$$;
 revoke all on function p0_private.beta_session_valid(uuid,uuid) from public, anon, authenticated;
 
 create function p0_private.beta_token_age_valid(issued_at bigint)
-returns boolean language sql stable set search_path = '' as $
+returns boolean language sql stable set search_path = '' as $$
   select issued_at is not null
     and extract(epoch from now()) - issued_at between 0 and 900;
-$;
+$$;
 revoke all on function p0_private.beta_token_age_valid(bigint) from public, anon, authenticated;
 
 create function p0_private.beta_current_tester()

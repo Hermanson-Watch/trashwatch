@@ -1,5 +1,7 @@
 # P3.5.2 · Geschlossene Beta, keine Veröffentlichung
 
+Für den aktuellen Stand siehe [P3.6-Einrichtung](P36_SETUP.md) und [Android-Abnahme](P36_ANDROID.md).
+
 Der Worker schützt die Beta-Anwendung und ihre Dateien unter derselben HTTPS-Origin. `run_worker_first = true` erzwingt die Prüfung auch für direkte Asset-URLs. `workers_dev` und `preview_urls` bleiben im Repository deaktiviert. P3.4 beschreibt weiterhin den getrennten Free-Supabase-Stack und die Feldabnahme. Die damalige Hosting-Konfiguration mit Cloudflare Access und Browser-`beta-config.json` gilt für diesen Worker-Stand nicht.
 
 ## Vor einer ausdrücklichen Freigabe

@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import worker from "./worker.mjs";
-const origin="https://beta.example.test",ref="abcdefghijklmnopqrst";
+const origin="https://beta.trashwatch.workers.dev",ref="abcdefghijklmnopqrst";
 const uid="00000000-0000-4000-8000-000000000001";
 const sid="00000000-0000-4000-8000-000000000002";
 const encode=o=>Buffer.from(JSON.stringify(o)).toString("base64url");
@@ -30,7 +30,10 @@ globalThis.fetch=async (input,init={})=>{
   return Response.json({access_token:token,expires_in:900});
  }
  if(url.includes("/rest/v1/reports?")){
-  assert.equal(new Headers(init.headers).get("Authorization"),"Bearer "+token);
+  const upstream = new Headers(init.headers);
+  assert.equal(upstream.get("Authorization"),"Bearer "+token);
+  assert.equal(upstream.get("origin"),null);
+  assert.equal(upstream.get("cookie"),null);
   return Response.json([{id:1}],{headers:{"Content-Range":"0-0/1"}});
  }
  if(url.includes("/logout?"))return new Response(null,{status:204});
@@ -59,7 +62,9 @@ test("login rejects cross-origin and fails closed under global or IP throttling"
  const r=await call("/_auth/login",opts);
  assert.equal(apiCalls-before,6);
  assert.equal(r.status,303);
- assert.match(r.headers.get("set-cookie"),/Secure; HttpOnly; SameSite=Strict/);
+ const cookie = r.headers.get("set-cookie");
+ assert.match(cookie,/^__Host-tw_session=.+; Path=\/; Secure; HttpOnly; SameSite=Strict; Max-Age=900$/);
+ assert.doesNotMatch(cookie,/Domain=/i);
  assert.equal(r.headers.get("cache-control"),"no-store");
  assert.ok(attempts>=2);
 });
@@ -106,4 +111,19 @@ test("API proxy accepts only explicit routes and forwards only the authenticated
  assert.equal(result.headers.get("content-range"),"0-0/1");
  assert.deepEqual(await result.json(),[{id:1}]);
  assert.equal((await call("/beta-config.json",auth)).status,404);
+});
+
+test("only the chosen HTTPS hostname can reach the worker and the proxy grants no cross-origin access", async () => {
+ const before = apiCalls;
+ for (const host of ["http://beta.trashwatch.workers.dev", "https://beta.retired-fixture.workers.dev"]) {
+  const result = await worker.fetch(new Request(host + "/app.mjs", auth), env);
+  assert.equal(result.status,503);
+ }
+ const headers = {...auth.headers,Origin:"https://beta.retired-fixture.workers.dev"};
+ const preflight = await call("/functions/v1/report-media",{method:"OPTIONS",headers});
+ assert.equal(preflight.status,405);
+ assert.equal(preflight.headers.get("access-control-allow-origin"),null);
+ assert.equal((await call("/functions/v1/report-media",{method:"POST",headers})).status,403);
+ assert.equal((await call("/app.mjs",{headers:{Cookie:auth.headers.Cookie+"; "+auth.headers.Cookie}})).status,403);
+ assert.equal(apiCalls,before);
 });

@@ -1,4 +1,4 @@
-name = "trashwatch-private-beta"
+name = "beta"
 main = "./worker.mjs"
 compatibility_date = "2026-12-03"
 workers_dev = false
@@ -11,3 +11,9 @@ run_worker_first = true
 name = "LOGIN_LIMITER"
 namespace_id = "352"
 simple = { limit = 5, period = 60 }
+
+
+[vars]
+BETA_APP_ORIGIN = "https://beta.trashwatch.workers.dev"
+BETA_PROJECT_REF = "pzwdavhjpwhqbzavutyc"
+SUPABASE_URL = "https://pzwdavhjpwhqbzavutyc.supabase.co"

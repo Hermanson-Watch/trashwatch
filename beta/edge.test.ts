@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 const root = Deno.env.get("TRASHWATCH_BETA_STACK");
 if (!root?.startsWith("/")) throw new Error("Absolute path to generated beta required.");
 const project = "abcdefghijklmnopqrst";
-const origin = "https://beta.example.invalid";
+const origin = "https://beta.trashwatch.workers.dev";
 const actor = "00000000-0000-4000-8000-000000000001";
 const payload = btoa(JSON.stringify({sub:actor,session_id:"00000000-0000-4000-8000-000000000002",
   iat:Math.floor(Date.now()/1000)})).replace(/=/g,"");
@@ -72,6 +72,20 @@ Deno.test("Beta Edge-Handler mit synthetischen Auth-, Storage- und Geoapify-Antw
         headers:{authorization:"Bearer " + token, origin, "content-type":"image/jpeg"}, body}));
     const locate = (token = tokenFixture, body = '{"lat":49.45,"lon":11.08}') =>
       geo(new Request("https://edge.invalid/", {method:"POST", headers:{authorization:"Bearer " + token, origin}, body}));
+    for (const handler of handlers) {
+      const request = (method: string, originValue?: string) => new Request("https://edge.invalid/", {
+        method, headers: originValue ? {origin:originValue} : undefined,
+      });
+      const preflight = await handler(request("OPTIONS",origin));
+      assert.equal(preflight.status,204);
+      assert.equal(preflight.headers.get("access-control-allow-origin"),origin);
+      assert.equal(preflight.headers.get("access-control-allow-credentials"),null);
+      assert.equal(preflight.headers.get("vary"),"Origin");
+      const foreign = await handler(request("OPTIONS","https://beta.retired-fixture.workers.dev"));
+      assert.equal(foreign.status,403);
+      assert.equal(foreign.headers.get("access-control-allow-origin"),null);
+      assert.equal((await handler(request("POST"))).status,401);
+    }
     assert.equal((await edge("upload", "invalid", sourcePhoto)).status, 401);
     assert.equal((await edge("upload", "beta-anon", sourcePhoto)).status, 403);
     allowed = false;

@@ -12,18 +12,19 @@ test("P3.8 stages only the exact HTTPS workers.dev origin and beta ref", async (
   const script = fileURLToPath(new URL("./prepare-hosted-e2e.mjs", import.meta.url));
   const run = origin => spawnSync(process.execPath, [script, out, origin], { encoding:"utf8" });
   try {
-    for (const invalid of ["http://trashwatch-private-beta.synthetic.workers.dev",
-      "https://trashwatch-private-beta.synthetic.workers.dev/", "https://another.synthetic.workers.dev",
-      "https://trashwatch-private-beta.synthetic.workers.dev:443",
-      "https://trashwatch-private-beta.synthetic.workers.dev.evil.invalid"]) {
+    for (const invalid of ["http://beta.trashwatch.workers.dev",
+      "https://beta.trashwatch.workers.dev/", "https://beta.retired-fixture.workers.dev",
+      "https://beta.trashwatch.workers.dev:443",
+      "https://beta.trashwatch.workers.dev.evil.invalid"]) {
       assert.notEqual(run(invalid).status, 0, invalid);
     }
-    const result = run("https://trashwatch-private-beta.synthetic.workers.dev");
+    const result = run("https://beta.trashwatch.workers.dev");
     assert.equal(result.status, 0, result.stderr);
     const config = await readFile(join(out, "wrangler.toml"), "utf8");
-    assert.match(config, /^BETA_APP_ORIGIN = "https:\/\/trashwatch-private-beta\.synthetic\.workers\.dev"$/m);
+    assert.match(config, /^BETA_APP_ORIGIN = "https:\/\/beta\.trashwatch\.workers\.dev"$/m);
     assert.match(config, /^BETA_PROJECT_REF = "pzwdavhjpwhqbzavutyc"$/m);
     assert.match(config, /^SUPABASE_URL = "https:\/\/pzwdavhjpwhqbzavutyc\.supabase\.co"$/m);
+    assert.match(config, /^name = "beta"$/m);
     assert.match(config, /^workers_dev = false$/m);
     assert.match(config, /^preview_urls = false$/m);
     assert.doesNotMatch(config, /SUPABASE_SERVICE_ROLE_KEY|BETA_PASSWORD_KEY|LOGIN_RATE_PEPPER|GEOAPIFY_API_KEY|account_id/);

@@ -155,7 +155,7 @@ page = page.replace("Gastmeldungen sind an diesen Browser gebunden. Beim Lösche
 page = page.replace("deiner Gastsitzung", "deinem Testkonto").replaceAll("in diesem Browser vorhanden", "in deinem Testkonto vorhanden");
 page = edit(page, "<head>", `<head>
 <meta name="referrer" content="no-referrer">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' blob: data:; connect-src 'self' https://*.supabase.co http://localhost:54321 http://127.0.0.1:54321; form-action 'none'; base-uri 'none'">`);
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' blob: data:; connect-src 'self' http://localhost:54321 http://127.0.0.1:54321; form-action 'none'; base-uri 'none'">`);
 const moduleMatch = page.match(/<script type="module">([\s\S]*?)<\/script>/);
 if (!moduleMatch) throw new Error("App module missing");
 await write("web/app.mjs", moduleMatch[1]);

@@ -1,3 +1,5 @@
+import worker from "./hosting/worker.mjs";
+import { upstreamPassword } from "./hosting/credentials.mjs";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
@@ -34,20 +36,65 @@ test("Isolierter Beta-Stack: Auth, Meldung, EXIF, Privatheit und vollständiges 
       ? Buffer.from(await response.arrayBuffer()) : await response.json().catch(() => null);
     return { status:response.status, data, headers:response.headers };
   }
-  async function account(allowed) {
+  const workerOrigin = "https://beta.example.test";
+  const workerRef = "abcdefghijklmnopqrst";
+  const workerEnv = {
+    BETA_APP_ORIGIN:workerOrigin, BETA_PROJECT_REF:workerRef, SUPABASE_URL:"https://" + workerRef + ".supabase.co",
+    SUPABASE_PUBLIC_KEY:"sb_publishable_worker_fixture", SUPABASE_SERVICE_ROLE_KEY:service,
+    LOGIN_RATE_PEPPER:"synthetic-account-and-ip-fingerprint-key",
+    BETA_PASSWORD_KEY:"synthetic-distinct-password-derivation-key",
+    ASSETS:{fetch:async () => new Response("protected fixture")},
+    LOGIN_LIMITER:{limit:async () => ({success:true})},
+  };
+  const realFetch = globalThis.fetch;
+  async function workerCall(path, options = {}) {
+    globalThis.fetch = (input, init) => {
+      const url = new URL(input);
+      if (url.origin !== workerEnv.SUPABASE_URL) return realFetch(input, init);
+      const headers = new Headers(init.headers);
+      if (headers.get("apikey") === workerEnv.SUPABASE_PUBLIC_KEY) headers.set("apikey", key);
+      return realFetch(new URL(url.pathname + url.search, base), { ...init, headers,
+        ...(init.body instanceof ReadableStream ? {duplex:"half"} : {}) });
+    };
+    try { return await worker.fetch(new Request(workerOrigin + path, options), workerEnv); }
+    finally { globalThis.fetch = realFetch; }
+  }
+  async function workerLogin(credentials, ip = "192.0.2.1") {
+    return workerCall("/_auth/login", {method:"POST",
+      headers:{Origin:workerOrigin,"CF-Connecting-IP":ip},
+      body:new URLSearchParams(credentials)});
+  }
+  async function account(allowed, viaWorker = false) {
     const credentials = { email: randomUUID() + "@example.test", password: randomUUID() + "!Aa9" };
+    const stored = viaWorker ? { ...credentials,
+      password:await upstreamPassword(workerEnv.BETA_PASSWORD_KEY, credentials.email, credentials.password) } : credentials;
     const made = await call("/auth/v1/admin/users", { method:"POST", token:service, headers:{apikey:service},
-      body:{...credentials, email_confirm:true} });
+      body:{...stored, email_confirm:true} });
     assert.ok([200,201].includes(made.status));
     const id = made.data.id;
     assert.match(id, /^[0-9a-f-]{36}$/);
     if (allowed) sql("insert into p0_private.beta_testers values ('" + id + "')");
     const login = await call("/auth/v1/token?grant_type=password", { method:"POST", body:credentials });
+    if (viaWorker) {
+      assert.equal(login.status, 400, "Tester password must not work at Supabase directly");
+      const loginResponse = await workerLogin(credentials);
+      assert.equal(loginResponse.status,303);
+      const [cookie] = loginResponse.headers.get("set-cookie").split(";");
+      return {id, token:cookie.split("=")[1], cookie, credentials};
+    }
     assert.equal(login.status, 200, "Password login: " + (login.data?.error_code || login.status));
     return { id, token:login.data.access_token };
   }
   const access = user => call("/rest/v1/rpc/beta_can_access", { method:"POST", token:user.token, body:{} });
-  const a = await account(true);
+  const a = await account(true, true);
+  assert.deepEqual(await (await workerCall("/_auth/session",{headers:{Cookie:a.cookie}})).json(), {user:{id:a.id}});
+  assert.equal((await workerCall("/app.mjs")).status,403);
+  assert.equal((await workerCall("/app.mjs",{headers:{Cookie:a.cookie}})).status,200);
+  for (let attempt=0; attempt<4; attempt++) {
+    const wrong = {...a.credentials,password:"synthetic-wrong-password"};
+    assert.equal((await workerLogin(wrong,"192.0.2."+(attempt+10))).status,403);
+  }
+  assert.equal((await workerLogin(a.credentials,"192.0.2.20")).status,429);
   const b = await account(true);
   const denied = await account(false);
   const media = (action, token, id, fields = {}) => call("/functions/v1/report-media?action=" + action + "&id=" + id,
@@ -80,6 +127,9 @@ test("Isolierter Beta-Stack: Auth, Meldung, EXIF, Privatheit und vollständiges 
   assert.notEqual(otherId, id);
   const ownIds = async user => (await call("/rest/v1/reports?select=id", {token:user.token})).data;
   assert.deepEqual(await ownIds(a), [{id}]);
+  const proxied = await workerCall("/rest/v1/reports?select=id",{headers:{Cookie:a.cookie}});
+  assert.equal(proxied.status,200);
+  assert.deepEqual(await proxied.json(),[{id}]);
   assert.deepEqual(await ownIds(b), [{id:otherId}]);
   assert.deepEqual(await ownIds(denied), []);
   assert.equal((await media("upload", a.token, id, { raw:true, body:thumbnail, headers:{Origin:"https://other.invalid"} })).status, 403);
@@ -128,11 +178,11 @@ test("Isolierter Beta-Stack: Auth, Meldung, EXIF, Privatheit und vollständiges 
   // Restore tester only in disposable stack, then revoke the specific session.
   sql("insert into p0_private.beta_testers(user_id) values ('" + a.id + "')");
   assert.equal((await access(a)).data, true);
-  const revoked = await call("/rest/v1/rpc/beta_revoke_current_session", {
-    method:"POST", token:a.token, body:{}
-  });
-  assert.equal(revoked.status, 200);
-  assert.equal(revoked.data, true);
+  const revoked = await workerCall("/_auth/logout",{method:"POST",headers:{Cookie:a.cookie,Origin:workerOrigin}});
+  assert.equal(revoked.status,204);
+  assert.match(revoked.headers.get("set-cookie"),/Max-Age=0/);
+  assert.equal((await workerCall("/app.mjs",{headers:{Cookie:a.cookie}})).status,403);
+  assert.equal((await workerCall("/rest/v1/reports?select=id",{headers:{Cookie:a.cookie}})).status,403);
   assert.equal((await access(a)).data, false);
   assert.equal((await geo(a.token)).status, 403);
   assert.deepEqual((await call("/rest/v1/reports?select=id", {token:a.token})).data, []);

@@ -18,6 +18,10 @@ create or replace function public.p0_prune_usage()
 returns void language sql security definer set search_path = '' as $$
   delete from p0_private.usage where day < (now() at time zone 'UTC')::date - 1;
   delete from public.geocode_limits where created_at < now() - interval '2 days';
+  delete from p0_private.beta_login_attempts where started_at < now() - interval '2 days';
+  delete from p0_private.beta_revoked_sessions r
+    where r.revoked_at < now() - interval '2 days'
+      and not exists (select 1 from auth.sessions s where s.id = r.session_id);
 $$;
 
 -- Bound the active dataset even if testers submit across many days.

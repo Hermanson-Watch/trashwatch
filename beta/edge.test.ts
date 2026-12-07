@@ -5,6 +5,9 @@ if (!root?.startsWith("/")) throw new Error("Absolute path to generated beta req
 const project = "abcdefghijklmnopqrst";
 const origin = "https://beta.example.invalid";
 const actor = "00000000-0000-4000-8000-000000000001";
+const payload = btoa(JSON.stringify({sub:actor,session_id:"00000000-0000-4000-8000-000000000002",
+  iat:Math.floor(Date.now()/1000)})).replace(/=/g,"");
+const tokenFixture = "aaa." + payload + ".mock";
 const asset = actor + "/1/photo.jpg";
 const sourcePhoto = Uint8Array.fromBase64((await Deno.readTextFile(new URL("../tests/photo.base64", import.meta.url))).trim());
 
@@ -38,7 +41,7 @@ Deno.test("Beta Edge-Handler mit synthetischen Auth-, Storage- und Geoapify-Antw
     assert.equal(url.origin, env.SUPABASE_URL);
     if (url.pathname === "/auth/v1/user") {
       const token = req.headers.get("authorization");
-      if (token === "Bearer beta-valid") return Response.json({id:actor, is_anonymous:false});
+      if (token === "Bearer " + tokenFixture) return Response.json({id:actor, is_anonymous:false});
       if (token === "Bearer beta-anon") return Response.json({id:actor, is_anonymous:true});
       return Response.json({message:"Invalid token"}, {status:401});
     }
@@ -64,29 +67,29 @@ Deno.test("Beta Edge-Handler mit synthetischen Auth-, Storage- und Geoapify-Antw
     await import("file://" + root + "/supabase/functions/reverse-geocode/index.ts");
     const [media, geo] = handlers;
     assert.equal(handlers.length, 2);
-    const edge = (action: string, token = "beta-valid", body?: Uint8Array<ArrayBuffer>) =>
+    const edge = (action: string, token = tokenFixture, body?: Uint8Array<ArrayBuffer>) =>
       media(new Request("https://edge.invalid/?action=" + action + "&id=1", {method:"POST",
         headers:{authorization:"Bearer " + token, origin, "content-type":"image/jpeg"}, body}));
-    const locate = (token = "beta-valid", body = '{"lat":49.45,"lon":11.08}') =>
+    const locate = (token = tokenFixture, body = '{"lat":49.45,"lon":11.08}') =>
       geo(new Request("https://edge.invalid/", {method:"POST", headers:{authorization:"Bearer " + token, origin}, body}));
     assert.equal((await edge("upload", "invalid", sourcePhoto)).status, 401);
     assert.equal((await edge("upload", "beta-anon", sourcePhoto)).status, 403);
     allowed = false;
-    assert.equal((await edge("upload", "beta-valid", sourcePhoto)).status, 403);
+    assert.equal((await edge("upload", tokenFixture, sourcePhoto)).status, 403);
     assert.equal((await locate()).status, 403);
     allowed = true;
     activeReport = false;
     assert.equal((await edge("read")).status, 404);
     activeReport = true;
-    assert.equal((await edge("upload", "beta-valid", new Uint8Array([0,1,2]))).status, 422);
-    assert.equal((await edge("upload", "beta-valid", sourcePhoto)).status, 200);
+    assert.equal((await edge("upload", tokenFixture, new Uint8Array([0,1,2]))).status, 422);
+    assert.equal((await edge("upload", tokenFixture, sourcePhoto)).status, 200);
     const served = await edge("read");
     assert.equal(served.status, 200);
     assert.equal(served.headers.get("cache-control"), "no-store");
     assert.ok(new TextDecoder().decode(sourcePhoto).includes("P0-synthetic-fixture"));
     assert.ok(!new TextDecoder().decode(await served.arrayBuffer()).includes("P0-synthetic-fixture"));
-    assert.equal((await locate("beta-valid", "null")).status, 400);
-    assert.equal((await locate("beta-valid", "{")).status, 400);
+    assert.equal((await locate(tokenFixture, "null")).status, 400);
+    assert.equal((await locate(tokenFixture, "{")).status, 400);
     geoAllowed = false;
     assert.equal((await locate()).status, 429);
     assert.equal(providerCalls, 0);

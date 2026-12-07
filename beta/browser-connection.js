@@ -2,18 +2,22 @@ async function connect() {
   if (location.protocol === "https:") {
     const session = await fetch("/_auth/session", {cache:"no-store",redirect:"error"});
     if (!session.ok) { location.replace("/_auth/login"); throw new Error("Sitzung abgelaufen"); }
-    const {access_token} = await session.json();
-    const response = await fetch("./beta-config.json", {cache:"no-store",redirect:"error"});
-    if (!response.ok) throw new Error("Beta-Konfiguration fehlt.");
-    p0Config = betaConfig(await response.json(), location.href);
+    const {user} = await session.json();
+    if (!user?.id) throw new Error("Ungültige Testsitzung.");
+    // The existing report UI retains its client interface, but the Worker
+    // supplies the real credentials from the HttpOnly cookie.
+    const marker = "cookie-session";
+    p0Config = {url:location.origin, publicKey:marker};
     const {createClient} = await import("./p0-sdk.mjs");
-    const client = createClient(p0Config.url,p0Config.publicKey,{auth:{persistSession:false,autoRefreshToken:false,detectSessionInUrl:false}});
-    // Existing app uses getSession/getUser; never persist or refresh this short-lived token.
-    const result = await client.auth.setSession({access_token,refresh_token:"disabled"});
-    if(result.error) throw result.error;
+    const sdk = createClient(location.origin, marker, {accessToken: async () => marker});
+    const client = {
+      auth: {getSession: async () => ({data:{session:{user,access_token:marker}}})},
+      from: sdk.from.bind(sdk),
+      functions: sdk.functions,
+    };
     $("betaLogout").onclick = async () => {
       const r=await fetch("/_auth/logout",{method:"POST",redirect:"manual"});
-      if(r.type==="opaqueredirect"||r.ok) location.replace("/_auth/login");
+      if(r.ok) location.replace("/_auth/login");
       else $("betaLogoutStatus").textContent="Abmeldung fehlgeschlagen.";
     };
     $("betaGate").hidden=true; $("betaShell").hidden=false; $("homeTitle").focus();
@@ -34,6 +38,11 @@ async function connect() {
     return grant.data === true && !grant.error;
   }
   $("betaLogout").onclick = async () => {
+    const revoked = await betaClient.rpc("beta_revoke_current_session");
+    if (revoked.error || revoked.data !== true) {
+      $("betaLogoutStatus").textContent = "Abmeldung fehlgeschlagen. Bitte erneut versuchen.";
+      return;
+    }
     const result = await betaClient.auth.signOut({ scope: "local" });
     if (result.error) {
       $("betaLogoutStatus").textContent = "Abmeldung fehlgeschlagen. Bitte erneut versuchen.";

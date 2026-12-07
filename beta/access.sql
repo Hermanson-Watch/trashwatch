@@ -103,16 +103,17 @@ create function public.beta_consume_login(fingerprint text, maximum integer)
 returns boolean language plpgsql security definer set search_path = '' as $$
 declare n integer;
 begin
-  if fingerprint !~ '^[a-f0-9]{64}$' or maximum not in (5,30) then return false; end if;
+  if fingerprint !~ '^[a-f0-9]{64}$' or maximum not in (5,30,300) then return false; end if;
   insert into p0_private.beta_login_attempts as a(fingerprint,started_at,attempts)
     values(fingerprint,now(),1)
-  on conflict(fingerprint) do update
+  on conflict on constraint beta_login_attempts_pkey do update
     set started_at = case when a.started_at < now() - interval '15 minutes'
       then now() else a.started_at end,
         attempts = case when a.started_at < now() - interval '15 minutes'
       then 1 else a.attempts + 1 end
+  where a.started_at < now() - interval '15 minutes' or a.attempts < maximum
   returning attempts into n;
-  return n <= maximum;
+  return coalesce(n <= maximum,false);
 end;
 $$;
 revoke all on function public.beta_consume_login(text,integer) from public, anon, authenticated;

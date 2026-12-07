@@ -178,13 +178,23 @@ test("Isolierter Beta-Stack: Auth, Meldung, EXIF, Privatheit und vollständiges 
   // Restore tester only in disposable stack, then revoke the specific session.
   sql("insert into p0_private.beta_testers(user_id) values ('" + a.id + "')");
   assert.equal((await access(a)).data, true);
+  const sessionId = JSON.parse(Buffer.from(a.token.split(".")[1],"base64url").toString()).session_id;
+  assert.match(sessionId,/^[0-9a-f-]{36}$/);
+  sql("update auth.sessions set not_after=now()-interval '1 second' where id='" + sessionId + "'");
+  assert.equal((await workerCall("/app.mjs",{headers:{Cookie:a.cookie}})).status,403);
+  sql("update auth.sessions set not_after=null where id='" + sessionId + "'");
+  const parts = a.token.split(".");
+  parts[2] = (parts[2][0] === "A" ? "B" : "A") + parts[2].slice(1);
+  assert.equal((await workerCall("/app.mjs",{headers:{Cookie:"__Host-tw_session=" + parts.join(".")}})).status,403);
   const revoked = await workerCall("/_auth/logout",{method:"POST",headers:{Cookie:a.cookie,Origin:workerOrigin}});
   assert.equal(revoked.status,204);
   assert.match(revoked.headers.get("set-cookie"),/Max-Age=0/);
   assert.equal((await workerCall("/app.mjs",{headers:{Cookie:a.cookie}})).status,403);
   assert.equal((await workerCall("/rest/v1/reports?select=id",{headers:{Cookie:a.cookie}})).status,403);
   assert.equal((await access(a)).data, false);
-  assert.equal((await geo(a.token)).status, 403);
+  // GoTrue may reject immediately (401) before the Edge allowlist check (403).
+  assert.ok([401,403].includes((await geo(a.token)).status));
+  assert.ok([401,403].includes((await submit(a)).status));
   assert.deepEqual((await call("/rest/v1/reports?select=id", {token:a.token})).data, []);
   const again = await call("/rest/v1/rpc/beta_revoke_current_session", {
     method:"POST", token:a.token, body:{}
